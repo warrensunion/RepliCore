@@ -9,14 +9,16 @@ Every number here is synthetic. Commands need `PYTHONPATH=src`. Made-up cases ar
 TODO table
 
 **How it decides**
-- **Ratio.** Play puts the output on parallel lines against the crank, and the slope of the line that holds most frames is the ratio. On 253 motions without a clutch the error was 0.94 times the stated one (rms), and play threw a plain slope off by 7% of the play at the median and 23% at p95, not the 1.5 times the brief feared. Behind a clutch the output runs on: a plain slope is 4.8% high at the median and 15% at p95. The slowest speed that keeps coming back is the true one. Its error came out 1.7 times too small on 43 clutches, so it's now that much wider.
+- **Ratio.** Play puts the output on parallel lines against the crank, and the slope of the line that frames lie closest to is the ratio. On 256 motions without a clutch the error was 0.79 times the stated one (rms), 2.5 times at worst, and play threw a plain slope off by 7% of the play at the median and 23% at p95, not the 1.5 times the brief feared. Behind a clutch the output runs on: a plain slope is 4.8% high at the median and 15% at p95. The slowest speed that keeps coming back is the true one. Its error came out 1.7 times too small on 43 clutches, so it's now that much wider, which was fitted on the same motions.
 - **Clips are multiplied, never averaged**, and refused when no single ratio explains both.
 - **Sound.** Each tone is either heard, with most of its first 12 lines, or drowned. A line that two tones share counts once, for the lower one.
 - **Length.** A machine is listed when its share of the odds is high for its layout, so rare layouts keep their true machine as often as common ones.
 
 **Which machines it can't represent:** linkages, idlers in trains of three pairs, a clutch behind two pairs, two pairs with no tone, two planetary sets, gears of more than 80 teeth, belts that slip, and a belt beside two pairs. An idler's size can't be told from outside, so one entry with 24 teeth stands for all of them.
 
-**Changes wanted in shared files.** Tried on a copy of the repo: the fast tests of `test_pipeline.py`, `test_score.py` and `test_types.py` pass, and three in `test_simple.py` don't, for the reasons below.
+**Known weak spot.** Today's tracker claims half a degree and does far better. Play of about 2.5 to 8 times that claim then passes for a slanted line, and the ratio comes out wrong by many of its own errors. The true gears stay listed, but 6 nats down. Honest errors from job 03 cure it.
+
+**Changes wanted in shared files.** Tried on a copy of `main` at `aba870c`, which passes all 33 fast tests of `test_simple.py` by itself. With these lines three of them fail. I changed none of them.
 - `stages.py`: `from .search import candidates` in place of `from .simple.search import candidates`.
 - `simple/weigh.py`: import `from ..search import ratio_odds` in place of `combined_ratio`, then
   ```python
@@ -32,4 +34,7 @@ TODO table
   ```
 - `posterior.py`, last field of `Posterior`: `warnings: tuple[str, ...] = ()`.
 - `pipeline.py`, after `posterior = ...`: `for warning in posterior.warnings: print(f"Note: {warning}")`.
-- `test_simple.py`: `test_too_many_trains_from_clips_that_disagree_a_little...` expects a refusal that isn't needed any more. The seven sizes of 48:16, 36:12 are all there, but the group also holds an idler followed by a chain, with the same ratio and tones, so the test should look at trains of two external pairs only. 24:24 is still the best answer, at 86% where the test asks for over 90%, because more kinds of machine compete.
+- The three failures in `test_simple.py`, all of them caused by the longer list:
+  - `test_one_mesh_is_found_exactly[24-24]`: 24:24 is still the best answer, at 86% where the test asks for over 90%. A crown pair of 24:24, which the simple search doesn't know, takes 4%, and 8% is spread over trains that aren't among the 200 kept.
+  - `test_two_stage_train_leaves_exactly_seven_that_no_one_could_tell_apart`: all seven are there and the group has 91%, but it now holds 28 trains. One is an idler of 24 teeth followed by a chain, with the same ratio and tones, and the test counts it as an eighth size.
+  - `test_too_many_trains_from_clips_that_disagree_a_little_says_to_leave_one_out`: it expects a refusal. This search allows for the 6 degrees of play and lists the true 20:30, 15:30. The top answer is then 10:30, at 52%, which is wrong. The simple search says the same from the clean clip alone, at 85%: the true tones are 20 and 10, so a single tone at 10 explains every line. That is for `weigh` to settle.
