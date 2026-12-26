@@ -1,6 +1,6 @@
 # 05 Search
 
-DRAFT, paused on December 25 for the folder rename. "Where this stopped" at the end lists what is measured, what isn't and the next steps. The held-out seeds 5100 to 5999 haven't been read.
+DRAFT. To carry on, start at "Where this stopped" at the end: it lists what is measured, what isn't and the next steps. The held-out seeds 5100 to 5999 haven't been read.
 
 Every number here is synthetic. Commands need `PYTHONPATH=src`. Made-up cases are job 01's machines turned by a hand, with honest tracker noise, job 02's sound and the real listening stage (`benchmarks/search.py`).
 
@@ -19,6 +19,21 @@ Seeds 100 to 169 at `68019c4` (`score --seed 100 --count 70`). Settings were cho
 | With a belt, all layouts | 28 | 14% (4) | none | 14% | 11,860 and 20,180 | not weighed |
 
 **The target for three meshes can't be met with today's listener.** In 26 of the 48 such trains in seeds 0 to 169, at least one gear doesn't stand out in the sound at all, and then thousands of other trains explain the clip as well. Where all three are heard, 21 of 22 are listed (95%). With one unheard it's 11 of 15, and with two 2 of 11. A longer list doesn't help: a cutoff five times lower adds one train. (These counts are from `ba59cf1`, with 8 to 80 teeth.) For one mesh no tone is unheard, for two meshes 8% of them are, and for three 24%. The one missed two-mesh train (seed 104) and the one missed planetary set (seed 13) also have unheard gears.
+
+**Smaller and larger wheels** (`wheels --seed 0 --count 28`, at `0a1387a`): one or two outside pairs of job 01, 56 machines a row. In the lower two groups one wheel was swapped for one of that size.
+
+| One wheel has | Searched | Listed | In the top group | Wrong but 90% sure | List, median and p95 | CPU s with odds, median and p95 |
+|---|---|---|---|---|---|---|
+| 8 to 80 teeth | 8 to 80 | 56 | 49 | 1 | 5,196 and 19,980 | 0.64 and 1.58 |
+| | **5 to 80** | 56 | 47 | 2 | 6,156 and 20,040 | 0.70 and 1.50 |
+| | 8 to 120 | 56 | 46 | 2 | 7,576 and 20,070 | 1.15 and 2.39 |
+| 5 to 7 | 8 to 80 | 0 | 1 | 5 | 13,350 and 20,010 | 1.13 and 2.38 |
+| | **5 to 80** | 55 | 27 | 5 | 14,520 and 20,070 | 1.25 and 2.53 |
+| 81 to 120 | 8 to 80 | 0 | 2 | 2 | 10,760 and 20,070 | 1.29 and 3.14 |
+| | 8 to 120 | 55 | 39 | 2 | 5,978 and 20,020 | 1.20 and 2.71 |
+
+- **5 to 7 is in service.** Of the 56 machines inside 8 to 80 it costs 2 the top spot and wins none, for about 10% more time.
+- **81 to 120 is off, and the lead's choice.** It costs 3 of 56 the top spot, and an ordinary machine takes 1.8 times as long. To switch it on, make `most` 120 in `Space` (`search/prior.py`).
 
 **How it decides**
 - **Ratio.** Play puts the output on parallel lines against the crank, and the slope of the line that frames lie closest to is the ratio. On 476 motions without a clutch the error was 0.86 times the stated one (rms). One of them took the wrong line and was 9.6 times off, so the fit is trusted 98%. Play threw a plain slope off by 7% of the play at the median and 23% at p95, not the 1.5 times the brief feared. Behind a clutch the output runs on: a plain slope is 4.8% high at the median and 15% at p95. The slowest speed that keeps coming back is the true one. Its error came out 1.7 times too small on 43 clutches, so it's now that much wider, which was fitted on the same motions. On 40 clutches it's off by 0.13% at the median and 0.62% at worst. The helper's method from `1300806`, on the same tracks, gives 0.16% and 2.27%.
@@ -57,17 +72,16 @@ Seeds 100 to 169 at `68019c4` (`score --seed 100 --count 70`). Settings were cho
 
 ## Where this stopped
 
-All code is committed and all 107 search tests pass at `0a1387a`. Nothing is running. The full `pytest -m "not slow"` hasn't been run on it.
+All code is committed and all 107 search tests pass at `0a1387a`. The runs below are going since 11:43pm on December 25 (`data/work/scripts/jobC.py`), and each writes to `data/work/results/C-<name>.txt`. The full `pytest -m "not slow"` hasn't been run on it.
 
 Measured with earlier versions of the search, so to be repeated:
 - `whole --seed 300 --count 30`, before `ba59cf1`: the truth is listed in 30 of 30 for both searches. In the top group: simple 29, this one 27, this one with the benchmark's own prior 29. The two extra misses are clips 307 and 325.
 - `whole --made --seed 0 --count 10`, at `ba59cf1`: today's tracker loses a part in 11 of the 30 clips. Of the other 19, the true machine is in the top group in 7 with the simple search, 9 with this one and 9 with the plain prior.
 
 Not measured yet, all with `PYTHONPATH=src python benchmarks/search.py`, and each takes the lock itself:
-1. `wheels --seed 0 --count 28`: what 5 to 7 and 81 to 120 teeth cost and find, each apart, and how often a machine inside 8 to 80 loses the top spot.
-2. The two `whole` runs above, on the final code. The clips are already filmed and measured in `data/`.
-3. `score --seed 0 --count 70` and `score --seed 100 --count 70` on the final code.
-4. `score --seed 100 --count 35 --lose`: the same with one mesh tone missing.
+1. The two `whole` runs above, on the final code. The clips are already filmed and measured in `data/`.
+2. `score --seed 0 --count 70` and `score --seed 100 --count 70` on the final code.
+3. `score --seed 100 --count 35 --lose`: the same with one mesh tone missing.
 
 Then: put the numbers here and cut this page to one, run `test_pipeline.py` and `test_score.py` on a copy of `main` with the lines above, run the full fast tests, commit, and report for review. The speed target (0.5 s typical, 1.3 s at p95) isn't met. With the `weigh.py` lines above, `weigh` took 0.09 to 0.69 s on eight cases, and the search 0.36 to 0.59 s. `0a1387a` has since taken about a fifth off the search.
 
