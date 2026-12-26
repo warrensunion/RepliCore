@@ -73,9 +73,9 @@ def _list(name: str, space: Space, evidence: list[Evidence], odds: RatioOdds, be
     heard = []
     for e in evidence:
         certain = fits[e.clip].likeliest(best).certain if e.clip in fits else ("crank", "output")
-        heard += [s for s in e.spectra if s.reference in certain]
-    tones = Tones(heard, abs(best))
-    if name == "three pairs" and not heard:
+        heard.append(tuple(s for s in e.spectra if s.reference in certain))
+    tones = Tones(heard, abs(best), odds.sigma)
+    if name == "three pairs" and not any(heard):
         return _unlisted(space, way, odds)
     crank = next(e.track("crank") for e in evidence if e.clip in fits)
     turned = int(np.sign(crank.angle[-1] - crank.angle[0]))

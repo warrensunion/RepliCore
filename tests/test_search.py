@@ -13,7 +13,7 @@ from innards.search import candidates, find
 from innards.search.layouts import LISTS, Look, Rows
 from innards.search.prior import KINDS, LAYOUTS, SEATS, WAY, Space, allowed_share, axis_odds, pairs
 from innards.search.ratio import ratio_odds
-from innards.search.sound import Tones
+from innards.search.sound import LOUD, QUIET, Tones, _tone
 from innards.simple.generate import one_mesh, two_mesh
 
 DEG = np.pi / 180
@@ -160,7 +160,7 @@ def seen_and_heard(m, turns=12.0, **sound):
 
 
 def test_a_gear_that_is_there_scores_above_every_other():
-    tones = Tones(seen_and_heard(one_mesh(45, 16)).spectra, 45 / 16)
+    tones = Tones([seen_and_heard(one_mesh(45, 16)).spectra], 45 / 16)
     assert tones.crank.argmax() == 45 and tones.output.argmax() == 16
     assert tones.crank[45] > 7 and np.sort(tones.crank)[-2] < 0.8 * tones.crank[45]
     assert tones.together((np.array([45.0]), "crank"))[0] == pytest.approx(tones.crank[45], abs=2)
@@ -173,18 +173,38 @@ def test_places_that_both_shafts_turn_past_are_expected_to_be_louder():
     level = rng.normal(0, 2, len(orders))
     level[::200] += 6  # whole orders of the output
     level[::600] += 6  # and of the crank, which turns three times as fast
-    curve = Tones([OrderSpectrum("output", orders, level, 0.02)], 1 / 3).curves[0]
-    assert np.mean(curve.lines(np.arange(1.0, 140)) > 0) < 0.1
+    curve = Tones([[OrderSpectrum("output", orders, level, 0.02)]], 1 / 3).clips[0]["output"]
+    assert np.mean(curve.lines(np.arange(1.0, 140)) > 1) < 0.1
 
 
 def test_a_tone_nobody_hears_costs_three_at_most():
-    tones = Tones(seen_and_heard(two_mesh(45, 16, 31, 23), mute=(0,)).spectra * 2, 45 * 31 / 16 / 23)
+    tones = Tones([seen_and_heard(two_mesh(45, 16, 31, 23), mute=(0,)).spectra] * 2, 45 * 31 / 16 / 23)
     assert tones.crank.min() >= -3 and tones.crank[45] < 3 and tones.output[23] > 7
+
+
+def test_a_gear_heard_only_in_its_first_lines_still_counts():
+    """Higher overtones are quieter, so many quiet gears are heard up to the fourth or fifth line and no further."""
+    loud, up_to_five = np.full((1, 12), LOUD), np.array([[LOUD] * 5 + [QUIET] * 7])
+    assert _tone(loud)[0] > _tone(up_to_five)[0] > 2
+    assert _tone(up_to_five)[0] - _tone(up_to_five[:, ::-1])[0] > 2  # nothing makes the last five alone
+
+
+def test_a_loose_ratio_is_not_used_to_place_a_gear_on_the_other_shaft():
+    """The faster shaft hears more lines, but where the crank's gear falls on it depends on the ratio."""
+    e, r = seen_and_heard(one_mesh(71, 16)), 71 / 16
+    assert Tones([e.spectra], r, 1e-5).crank.argmax() == 71
+    assert Tones([e.spectra], r * 1.004, 0.004).crank.argmax() == 71
+
+
+def test_a_clip_that_only_follows_the_crank_is_still_heard():
+    e, r = seen_and_heard(one_mesh(45, 16)), 45 / 16
+    alone, beside = Tones([e.spectra], r), Tones([e.spectra, e.spectra[:1]], r)
+    assert len(beside.heard("crank")) == 2 and beside.crank[45] >= alone.crank[45]
 
 
 def test_lines_that_two_gears_share_count_once():
     """45:15 alone makes every line that 45:30 and then 30:15 would make."""
-    tones = Tones(seen_and_heard(one_mesh(45, 15)).spectra, 3.0)
+    tones = Tones([seen_and_heard(one_mesh(45, 15)).spectra], 3.0)
     assert tones.both[45, 15] == pytest.approx(tones.crank[45], abs=0.01)
     assert tones.both[45, 30] < tones.crank[45] + 1  # every line of the second is the first's second, fourth, sixth...
 
@@ -194,7 +214,7 @@ def test_a_gear_whose_lines_all_belong_to_a_lower_tone_earns_nothing():
     fit perfectly, and tens of thousands of trains that start with 74 outranked the true one."""
     r = 37 / 60
     e = SimpleNamespace(spectra=(heard(one_mesh(37, 60), "crank", mute=(0,), extra=(40 * r,)), heard(one_mesh(37, 60), "output", 12 * r, mute=(0,), extra=(40.0,))))
-    tones = Tones(e.spectra, r)
+    tones = Tones([e.spectra], r)
     assert tones.crank[74] > 4 and tones.output[40] > 7
     assert tones.both[74, 40] < tones.output[40] + 0.5
     middle = tones.together((np.array([74.0]), "crank"), (np.array([40 * r]), "output"), (np.array([3 * 74.0]), "crank"))

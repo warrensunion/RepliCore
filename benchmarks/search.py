@@ -263,6 +263,7 @@ def filmed(job: tuple[int, int, str]) -> Evidence:
 def whole(job: int | tuple[int, int, str]) -> dict:
     """A clip that was filmed, tracked and heard by the stages in service, through both searches. A number stands for one
     of score.py's clips."""
+    e = None
     if isinstance(job, int):
         from score import film, measured
 
@@ -270,10 +271,11 @@ def whole(job: int | tuple[int, int, str]) -> dict:
         e = measured(place)
         true = Mechanism.from_json(json.loads((place / "truth.json").read_text(encoding="utf-8"))["mechanism"])
     else:
-        e, true = filmed(job), motion(job).mechanism
+        true = motion(job).mechanism
     row = {"seed": job if isinstance(job, int) else job[:2], "meshes": len(true.couplings), "kind": kind_of(true), "teeth": teeth(true)}
     ours = simple_ones = []
     try:
+        e = e or filmed(job)
         odds = ratio_odds([e])
         row["off"] = (odds.best - true.speeds()["output"]) / odds.sigma
         ours = candidates([e])
@@ -297,6 +299,8 @@ def score_whole(seed: int, count: int, ours: bool = False) -> None:
         for name in ("simple", "ours", "ours, plain prior"):
             of = lambda key: np.array([r[name][key] for r in some], float)
             print(f"{kind:14s} {name:18s} {len(some):5d}  {of('listed').mean():6.0%}  {of('right').sum():6.0f} {of('right').mean():8.0%}  {of('sure').mean():8.0%}  {np.median(of('length')):6.0f}  {np.median(of('cpu')):.2f}")
+    lost = [r["seed"] for r in rows if not r["ours"]["length"]]
+    print(f"{len(lost)} of {len(rows)} clips gave no list, because the tracker lost a part or the search refused:", *lost)
     for r in rows:
         if r["simple"]["right"] != r["ours"]["right"] or not r["ours"]["listed"]:
             print(r["seed"], r["teeth"], {k: (v["listed"], v["right"], round(v["sure"], 2)) for k, v in r.items() if isinstance(v, dict)}, f"ratio off by {r.get('off', np.nan):.1f} errors", r.get("error", "")[:70])
