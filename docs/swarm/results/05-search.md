@@ -74,14 +74,13 @@ Seeds 100 to 169 at `68019c4` (`score --seed 100 --count 70`). Settings were cho
 
 All code is committed and all 107 search tests pass at `0a1387a`. The runs below are going since 11:43pm on December 25 (`data/work/scripts/jobC.py`), and each writes to `data/work/results/C-<name>.txt`. The full `pytest -m "not slow"` hasn't been run on it.
 
-Measured with earlier versions of the search, so to be repeated:
-- `whole --seed 300 --count 30`, before `ba59cf1`: the truth is listed in 30 of 30 for both searches. In the top group: simple 29, this one 27, this one with the benchmark's own prior 29. The two extra misses are clips 307 and 325.
-- `whole --made --seed 0 --count 10`, at `ba59cf1`: today's tracker loses a part in 11 of the 30 clips. Of the other 19, the true machine is in the top group in 7 with the simple search, 9 with this one and 9 with the plain prior.
+Whole clips through the real tracking and listening, at `0a1387a` (synthetic):
+- `whole --seed 300 --count 30`, clips of `score.py`: the truth is listed in 30 of 30 for both searches. In the top group: simple 29, **this one 24**, this one with the benchmark's own prior 29. An earlier version, before `ba59cf1`, got 27. Lost clips: 305 (60:12, 52% sure), 307 (54:13, 55:65), 318 (78:25, sure and wrong), 322 (48:12, 51%), 325 (20:40, sure and wrong), and one more pair that the simple search loses too. **Why it fell from 27 isn't known yet. Find that before freezing.**
+- `whole --made --seed 0 --count 10`, job 01's machines: today's tracker loses the output in 11 of the 30 clips. Over all 30, the true machine is in the top group in 7 with the simple search, 9 with this one and 9 with the plain prior.
 
 Not measured yet, all with `PYTHONPATH=src python benchmarks/search.py`, and each takes the lock itself:
-1. The two `whole` runs above, on the final code. The clips are already filmed and measured in `data/`.
-2. `score --seed 0 --count 70` and `score --seed 100 --count 70` on the final code.
-3. `score --seed 100 --count 35 --lose`: the same with one mesh tone missing.
+1. `score --seed 0 --count 70` and `score --seed 100 --count 70` on the final code.
+2. `score --seed 100 --count 35 --lose`: the same with one mesh tone missing.
 
 Then: put the numbers here and cut this page to one, run `test_pipeline.py` and `test_score.py` on a copy of `main` with the lines above, run the full fast tests, commit, and report for review. The speed target (0.5 s typical, 1.3 s at p95) isn't met. With the `weigh.py` lines above, `weigh` took 0.09 to 0.69 s on eight cases, and the search 0.36 to 0.59 s. `0a1387a` has since taken about a fifth off the search.
 
