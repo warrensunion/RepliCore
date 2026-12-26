@@ -1,10 +1,12 @@
 # 05 Search
 
-**Where this stands:** ready for review at `73bd3e2`, the last change to the code, with nothing running. Seeds 5100 to 5999 haven't been read, and 700 to 799 are left for reviewers. Next: a review, then fixes, then freeze and read 5100 to 5999 once (`score --seed 5100 --count 125` gives 500 cases).
+**Where this stopped:** reviewed, fixed and frozen at `4e5542e`. Nothing in `src/`, `tests/` or `benchmarks/` may change after it. Next: the fast tests on a copy of that commit, then `score --seed 5100 --count 125` on the same copy, once (500 cases). If this line is still here, look for `data/work/results/F-*.txt` before running anything: if `F-heldout.txt` exists, the seeds have been read.
+
+The tables below are from `73bd3e2`. The fixes since then only add warnings, and lists for outputs that hardly turn.
 
 Every number here is synthetic. Commands are `PYTHONPATH=src python benchmarks/search.py ...`, and take the heavy-job lock themselves.
 
-**What works.** `innards.search.candidates(evidence)` lists one to three pairs in a row (external, internal, crown both ways round, worm, chain, idler), with odds that add up to 1 over everything it could have listed. `layouts=LISTS` adds planetary sets in all six seats, one-way clutches, belts and friction wheels. `tests/test_search.py` checks the odds against a count by brute force. All 669 fast tests pass.
+**What works.** `innards.search.candidates(evidence)` lists one to three pairs in a row (external, internal, crown both ways round, worm, chain, idler), with odds that add up to 1 over everything it could have listed. `layouts=LISTS` adds planetary sets in all six seats, one-way clutches, belts and friction wheels. `tests/test_search.py` checks the odds against a count by brute force.
 
 ## Is the true machine on the list?
 
@@ -38,7 +40,9 @@ Filmed, tracked and heard by the stages in service. "Plain prior" is this list u
 
 Both searches list the truth on all 60 of `score.py`'s clips. On job 01's, today's tracker loses the output in 11 of 30.
 
-**For job 06.** Two of the losses (345, 353) go to a worm with one thread, and 307 goes to trains of three pairs with a worm in most of them. Such a worm has a tone at every whole turn of the crank, and `weigh` credits it with whatever noise is there. The simple search never lists worms.
+**For job 06.** The losses come from the rhythm a shaft has once a turn, which `weigh` takes for teeth. In 345 and 353 the winner is a worm with one thread, whose tone sits on the crank's own speed. In 307 the winners have a tone at 54/13, the speed of the true hidden shaft. In 342, which has no worm, 5 teeth on the crank sit on five times the crank's speed, again the true hidden shaft's.
+
+**The search leans the same way, a little.** On these 60 clips `sound.py` gives a tone at a shaft's own speed 0.2 to 1.2 nats at the median, and up to 4 at the upper quartile. True gears get 8. The true machine was still listed every time. I found no fix without a number fitted to clips, so there is none.
 
 **What the filmed clips changed.** Before `73bd3e2`, this search got 24 on seeds 300 to 329, because worms could turn wheels of 5 teeth. They now need 10, the lowest in [table 15-10 of Shigley](https://www.philadelphia.edu.jo/academics/mgogazeh/uploads/DESIGN2%20CH15.pdf#page=83). No other value was tried.
 
@@ -57,15 +61,17 @@ Both searches list the truth on all 60 of `score.py`'s clips. On job 01's, today
 | | 8 to 120 | 55 | 39 | 2 | 5,944 and 20,020 | 1.04 and 2.68 |
 
 - **5 to 7 is in service.** It takes the top spot from 1 of 56 ordinary machines and costs 10% more time.
-- **81 to 120 is off, and the lead's choice.** It takes the top spot from 3 of 56 and costs 70% more time. To switch it on, set `most` to 120 in `Space` (`search/prior.py`).
+- **81 to 120 is off, by the lead's decision.** It takes the top spot from 3 of 56 and costs 70% more time. To switch it on, set `most` to 120 in `Space` (`search/prior.py`).
 
 ## Speed and memory
 
-The slowest case with all layouts took 5.2 s of CPU (target 10), and memory peaked at 247 MB (target 1 GB). **The 0.5 s target for a typical clip isn't met:** with one or two meshes, search and odds take 0.55 to 0.66 s at the median and 0.95 to 1.20 s at p95 (target 1.3). With the laptop busier, the same took 0.8 s and up to 1.9 s. About half of it is `weigh`.
+The slowest case with all layouts took 5.2 s of CPU (target 10), and memory peaked at 247 MB (target 1 GB). **The 0.5 s target for a typical clip isn't met:** with one or two meshes, search and odds take 0.55 to 0.66 s at the median and 0.95 to 1.20 s at p95 (target 1.3). **Nor is p95 everywhere:** two meshes alone take 1.70 s on seeds 0 to 69, and with a tone lost, one and two meshes together take 0.93 and 2.36 s. With the laptop busier, the first figures were 0.8 s and up to 1.9 s. About half of it is `weigh`.
 
 ## What it can't do
 
 - **Not represented:** linkages, idlers in trains of three pairs, a clutch behind two pairs, two pairs with no tone, two planetary sets, belts that slip, a belt beside two pairs, and gears of more than 80 teeth unless asked for. An idler's size can't be told from outside, so one entry of 24 teeth stands for all.
+- **Clutches, until job 08 is done.** The layouts in service have none, so a clutch gives a wrong ratio, and warnings that blame something else. Seeds 2, 4 and 5 read -1.93, -4.57 and -1.05 for -1.67, -4.37 and -1.00.
+- **Warnings.** Every list that trains of three pairs could belong to says that a true one is often missing, and how much of the odds they hold. That covers all 50 misses above, but also all 171 listed cases I ran, so it's a standing caution and not a sign of trouble. Clips that agree only because play misled one of them are named, with each one's ratio.
 - **Ratio.** On 476 motions without a clutch the error was 0.86 times the stated one (rms), but one fit was 9.6 times off. On 40 clutches it's off by 0.13% at the median and 0.62% at worst. The helper's method (`1300806`) gives 0.16% and 2.27% there. Its count by hand agrees with these priors in all six windows.
 - **Today's tracker** claims an error of half a degree and does far better. Play of 2.5 to 8 times the claim can then pass for a slanted line. The true gears stay listed, but lower. Honest errors from job 03 cure it.
 - **Left out of a list:** up to 5% of the odds, not the design's 1%, because even a clean clip leaves 1 to 3% on trains of three pairs.
@@ -84,14 +90,14 @@ Tried on a copy of `main` at `1dca705`: `test_simple.py`, `test_pipeline.py` and
   speed, output = {name: abs(v) for name, v in speeds.items()}, speeds["output"]
   fit = odds(output)                                # when log_tracks is None
   left = getattr(candidates, "left_out", 0.0)       # in place of p /= p.sum()
-  p /= p.sum() + p[:-1].sum() * left / (1 - left)
+  p /= p.sum() + (p[:-1].sum() * left / (1 - left) if left < 1 else 0.0)  # an empty list leaves out everything
   dropped = max(0.0, 1.0 - float(p[-1]) - sum(h.probability for h in kept))
   return Posterior(tuple(kept), float(p[-1]), dropped, getattr(candidates, "warnings", ()))
   ```
-- `posterior.py`, last field of `Posterior`: `warnings: tuple[str, ...] = ()`.
+- `posterior.py`, last field of `Posterior`: `warnings: tuple[str, ...] = ()`. In `to_json`, after `"dropped"`: `"warnings": list(self.warnings),`. In `load`, after `raw["dropped"],`: `tuple(raw.get("warnings", ())),`. An empty list, and saving and loading, both work with these.
 - `pipeline.py`, after `posterior = ...`: `for warning in posterior.warnings: print(f"Note: {warning}")`.
 
 The three failures are all in `test_simple.py`, and I changed none of the tests:
-- `test_one_mesh_is_found_exactly[24-24]`: 24:24 is still best, at 85% where the test wants over 90%. A crown pair of 24:24, which the simple search doesn't know, takes 4%.
+- `test_one_mesh_is_found_exactly[24-24]`: 24:24 is still best, at 85% where the test wants over 90%. A crown pair of 24:24, which the simple search doesn't know, takes 3.7%. About 7% falls beyond `KEEP = 200`, and 2.2% is left out of the list.
 - `test_two_stage_train_leaves_exactly_seven_that_no_one_could_tell_apart`: all seven are there, plus an idler of 24 teeth followed by a chain, which has the same ratio and tones.
-- `test_too_many_trains_from_clips_that_disagree_a_little_says_to_leave_one_out`: it expects a refusal, but this search allows for the 6 degrees of play and lists the true 20:30, 15:30. The top answer is then 10:30, at 53%, which is wrong. The simple search says the same from the clean clip alone, at 85%.
+- `test_too_many_trains_from_clips_that_disagree_a_little_says_to_leave_one_out`: it expects a refusal, but this search allows for the 6 degrees of play and lists the true 20:30, 15:30. The top answer is then 10:30, at 53%, which is wrong. The simple search says the same from the clean clip alone, at 85%. Both clips read 0.33333, so the new warning about play is rightly silent: one tone at 10 explains every line, which is `weigh`'s part.
