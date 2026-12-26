@@ -2,11 +2,11 @@
 
 Kept by the lead session. At most two jobs run at once. A job starts only with 4 GB free under the Windows commit limit. The CPU may be busy: Warren said so on December 25. Most jobs run as helpers inside the lead session, each in its own worktree.
 
-**This project stops when the week's plan reaches 85% used.** Warren said so on December 26. That counts all projects together, and it covers running jobs as well as new ones: they commit what they have on their own branches and stop. **It got there at 3:31am on December 26, so everything is stopped.** The week resets on December 30 at 7am Pacific. Start again from [Where to pick up](#where-to-pick-up).
+**This project stops when the week's plan reaches 85% used.** Warren said so on December 26. That counts all projects together, and it covers running jobs as well as new ones: they commit what they have on their own branches and stop. **It got there at 3:31am on December 26, so everything is stopped.** That afternoon Warren asked for the unfinished pieces to be finished, and nothing else was started. The week resets on December 30 at 7am Pacific. Start again from [Where to pick up](#where-to-pick-up).
 
 ## While you were away
 
-From 4:25pm on December 24 to 3:35am on December 26.
+From 4:25pm on December 24 to 4:10pm on December 26.
 
 **See it:** `.venv\Scripts\replicore demo` films a synthetic box, names its hidden gears and opens the twin. `.venv\Scripts\python benchmarks\generator.py sheet` draws 20 of the new machines. What's new is in [STATUS.md](../STATUS.md).
 
@@ -19,12 +19,12 @@ From 4:25pm on December 24 to 3:35am on December 26.
 - **A clip without sound** no longer takes the right answer from 100% to under 1% (synthetic).
 - **Our heavy jobs keep their place in line.** Before, another project's jobs always went first, and ours once waited 85 minutes.
 
-**Scores before and after (synthetic):** with the new listening stage the true gear train is on top in 86 of 100 practice clips, up from 82. The last full count, before it, was 171 of 200. The target is 190.
+**Scores before and after (synthetic):** with the new listening stage the true gear train is on top in 86 of 100 practice clips, up from 82. On 100 clips nobody had used it's 90. The last full count, before it, was 171 of 200. The target is 190.
 
 **What failed**
 - **Job 06's new odds** won on made-up measurements and lost on whole clips, 77 of 100 against 85 (synthetic). They stay out until a third round ([06](results/06-probabilities.md)).
 - **Machines it can't list:** it's often sure and wrong about them ([numbers](../STATUS.md#how-good-it-is)). Jobs 05 and 06 work on that.
-- **Job 05's new search isn't in use yet.** On machines nobody had tested, it lists the true teeth for all 259 with one or two pairs, but only 20 of 33 with three pairs (synthetic). On filmed clips it's still behind today's search, 54 of 60 against 57.
+- **Job 05's new search is merged but not in use.** On machines nobody had tested, it lists the true teeth for all 259 with one or two pairs, but only 20 of 33 with three pairs (synthetic). On filmed clips it's still behind today's search, 54 of 60 against 57.
 - **Two slips in how the work was run:** job 06 ran a long test without the shared lock, and for 40 minutes two agents built job 05. No results were harmed.
 
 ## Waiting on Warren
@@ -63,7 +63,7 @@ Nothing.
 ## Where to pick up
 
 1. **Job 05 (search)** is merged, **not switched on**. It's reviewed, frozen at `4e5542e`, and tested once on seeds 5100 to 5224. 5225 to 5999 are unread. [Its page](results/05-search.md) has the lines for `stages.py`, `simple/weigh.py`, `posterior.py` and `pipeline.py`. With those lines three tests in `test_simple.py` fail, and nobody but job 05 has looked into why. Switch it on when it's at least as good as the simple search on whole clips: 54 of 60 against 57 so far (synthetic).
-2. **The odds take a hidden shaft's rhythm for teeth**, on `fix/shaft-rhythm-weigh`. The change is written and has tests. With the simple search it changes no answer on 100 clips (synthetic). Whether it helps job 05's search is half measured. Its page, `docs/swarm/results/shaft-rhythm.md` on that branch, says what's left. Then somebody who didn't write it reviews it. If it doesn't help either search, drop it.
+2. **The odds take a hidden shaft's rhythm for teeth**, on `fix/shaft-rhythm-weigh`: written, tested and measured, **not reviewed, not merged**. It gets 91 of 100 unused clips against 90, and 55 of 60 with job 05's search against 54, breaking none (synthetic). That could be luck, and it takes 3.1 times as long on job 05's lists. Next: somebody who didn't write it reviews it, and it gets faster. Its page is `docs/swarm/results/shaft-rhythm.md` on that branch. Seeds 500 to 599 are now spent.
 3. Then the table below, from job 03.
 
 ## Next, in order

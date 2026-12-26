@@ -47,7 +47,7 @@ This draws 20 of the new synthetic machines, from easy to nasty: planetary sets,
 
 ## How good it is
 
-**The tables below were made with the simple listening stage.** The new one got 86 of 100 other clips right where the simple one got 82 (synthetic, seeds 200 to 299). The tables get new numbers once jobs 03 and 05 are in.
+**The tables below were made with the simple listening stage.** The new one got 86 of 100 other clips right where the simple one got 82 (synthetic, seeds 200 to 299). On 100 clips nobody had used it got 90: 50 of 53 single pairs and 40 of 47 two-stage trains, and all 79 claims of 95% or more were right (synthetic, seeds 500 to 599). The tables get new numbers once jobs 03 and 05 are in.
 
 All of this is synthetic: clean clips, filmed straight on, with one or two hidden meshes, 8 to 80 teeth, and half the trains built from round ratios such as 3:1. The sound and the listening code share the same idea of how gears sound, so expect real clips to do worse. The program is also told exactly where the crank and the output wheel are and how big they are, where a person would click on them.
 
