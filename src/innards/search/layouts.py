@@ -40,7 +40,7 @@ class Look:
     clutch_way: int = 1  # how the output turns while the crank drives it
     cut: float = 14.0  # a machine this many nats below the best of its layout is forgotten
     most: int = 20_000  # and no layout keeps more than this
-    starts: int = 400_000  # three pairs: how many choices of the outer gears and first hidden shaft are followed up
+    starts: int = 200_000  # three pairs: how many choices of the outer gears and first hidden shaft are followed up
 
     @property
     def logs(self) -> tuple[float, float]:
