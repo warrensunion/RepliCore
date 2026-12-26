@@ -36,7 +36,7 @@ From 4:25pm on December 24 to 3:35am on December 26.
 
 ## For the lead
 
-- **The new name is everywhere that matters** since December 26: GitHub, the code, the folder `C:\Users\warre\Projects\RepliCore`, `.venv` and the chats. Left over: finished worktrees and saved copies of old code still hold a package folder called `innards`. The branches of job 06 are from before the rename: merge `1dca705` into the branch, run `data\work\rename.py <its worktree>`, commit, then merge `main`. One conflict is expected, in job 06's results page.
+- **The new name is everywhere** since December 26: GitHub, the code, every folder, `.venv` and the chats. Job 06's branch `job/06-odds` is converted too. When it merges `main`, shared files conflict (`SPEC.md`, `06-probabilities.md`, `QUEUE.md`, `test_pipeline.py`, `test_simple.py`), and `main`'s version wins.
 - **After job 05 merges:** make `simple/weigh.py` use its odds of a ratio, or job 03's honest errors would rule out the true gears.
 - **After job 03 merges:** let `measure.py` accept an output that slides.
 - **After job 03 merges:** switch `stages.py` to job 01's generator, not before. The simple tracker loses parts when a hand passes in front of them.
