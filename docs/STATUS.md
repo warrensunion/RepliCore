@@ -79,7 +79,7 @@ On machines of the kinds it knows, it's right about its surest answers and too s
 | One pair, with a wheel of 81 to 120 teeth | 10 | 4 |
 | Three pairs | 9 | 7 |
 
-As a check on the test, it got 14 of 14 right on machines it knows (seeds 320 to 333). With a small wheel, the usual mistake is to double both counts, such as 14:34 for 7:17. [Job 05](swarm/05-search.md) adds three pairs. Whether it also adds more teeth depends on what that costs.
+As a check on the test, it got 14 of 14 right on machines it knows (seeds 320 to 333). With a small wheel, the usual mistake is to double both counts, such as 14:34 for 7:17. [Job 05's search](swarm/results/05-search.md) knows three pairs, planetary sets, clutches and belts, and is on `main`, but not switched on: on filmed clips it puts the true train on top in 54 of 60, against 57 for the one in use (synthetic).
 
 [Job 06](swarm/results/06-probabilities.md) tried to fix the odds. Its version won on made-up measurements and lost on whole clips, 77 right against 85 on the same 100, so it isn't in use. It gets another round once jobs 02 and 03 have made the clips realistic.
 

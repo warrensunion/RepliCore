@@ -37,7 +37,7 @@ From 4:25pm on December 24 to 3:35am on December 26.
 ## For the lead
 
 - **The new name is everywhere** since December 26: GitHub, the code, every folder, `.venv` and the chats. Job 06's branch `job/06-odds` is converted too. When it merges `main`, shared files conflict (`SPEC.md`, `06-probabilities.md`, `QUEUE.md`, `test_pipeline.py`, `test_simple.py`), and `main`'s version wins.
-- **After job 05 merges:** make `simple/weigh.py` use its odds of a ratio, or job 03's honest errors would rule out the true gears.
+- **When job 05 is switched on:** make `simple/weigh.py` use its odds of a ratio, or job 03's honest errors would rule out the true gears.
 - **After job 03 merges:** let `measure.py` accept an output that slides.
 - **After job 03 merges:** switch `stages.py` to job 01's generator, not before. The simple tracker loses parts when a hand passes in front of them.
 - **Job 04's hidden-wheel odds stay out of `Evidence`.** On unseen machines they broke 197 ties rightly and 10 wrongly out of 600, once at 60,000 to 1 (synthetic). Before anyone uses them: find out why, starting with that machine (seed 4235, now spent), and test on seeds from 4400 up. How `weigh` would use them is in [job 06's third round](06-probabilities.md): silence counts once per machine, not once per wheel or per clip.
@@ -62,7 +62,7 @@ Nothing.
 
 ## Where to pick up
 
-1. **Job 05 (search)** is finished on `claude/job-05-search-8022a9`, commit `78632b3`: reviewed, frozen at `4e5542e`, and tested once on seeds 5100 to 5224. 5225 to 5999 are unread. Convert the branch to the new name, run all tests, and merge the package **without switching it on**. Its page has the lines for `stages.py`, `simple/weigh.py`, `posterior.py` and `pipeline.py`. With those lines three tests in `test_simple.py` fail, and nobody but job 05 has looked into why. Switch it on when it's at least as good as the simple search on whole clips: 54 of 60 against 57 so far (synthetic).
+1. **Job 05 (search)** is merged, **not switched on**. It's reviewed, frozen at `4e5542e`, and tested once on seeds 5100 to 5224. 5225 to 5999 are unread. [Its page](results/05-search.md) has the lines for `stages.py`, `simple/weigh.py`, `posterior.py` and `pipeline.py`. With those lines three tests in `test_simple.py` fail, and nobody but job 05 has looked into why. Switch it on when it's at least as good as the simple search on whole clips: 54 of 60 against 57 so far (synthetic).
 2. **The odds take a hidden shaft's rhythm for teeth**, on `fix/shaft-rhythm-weigh`. The change is written and has tests. With the simple search it changes no answer on 100 clips (synthetic). Whether it helps job 05's search is half measured. Its page, `docs/swarm/results/shaft-rhythm.md` on that branch, says what's left. Then somebody who didn't write it reviews it. If it doesn't help either search, drop it.
 3. Then the table below, from job 03.
 
@@ -75,7 +75,7 @@ Nothing.
 | 3 | ~~[04 Audio](04-audio.md)~~ | Late sound spoiled the tones | `src/replicore/audio/`, its test and benchmark | In the job file | **Merged**, [results](results/04-audio.md) |
 | 4 | ~~[02 Sound](02-sound.md)~~ | Kind synthetic sound would make every score meaningless | `src/replicore/acoustics/`, its test and benchmark | In the job file | **Done**, [results](results/02-sound.md) |
 | 5 | [03 Video](03-video.md) | Real clips are tilted and shaky. Also most of the running time | `src/replicore/video/`, its test and benchmark | In the job file | Ready, with a [design](notes/03-video.md) |
-| 6 | [05 Search](05-search.md) | Finds only four layouts today | `src/replicore/search/`, its test and benchmark | In the job file | Finished, **not merged yet**. Its play allowance goes in before 03's tracker |
+| 6 | [05 Search](05-search.md) | Finds only four layouts today | `src/replicore/search/`, its test and benchmark | In the job file | **Merged, not switched on**, [results](results/05-search.md). Its play allowance goes in before 03's tracker |
 | 7 | [08 Twin](08-twin.md) | The twin gets the ratio right and little else | `src/replicore/twin/`, its test and benchmark | In the job file | Ready, with a [design](notes/08-twin.md) |
 | 8 | [09 Viewer](09-viewer.md) | What people see first | `viewer/` | In the job file, at 60 fps | Ready, with a [design](notes/09-viewer.md) |
 | 9 | [07 Next clip](07-next-clip.md) | The part nobody else has done | `src/replicore/nextclip/`, its test and benchmark | In the job file | Ready, with a [design](notes/07-next-clip.md). After 03, 04 and 05 |
