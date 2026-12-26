@@ -23,28 +23,28 @@ from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import innards  # noqa: F401  first, because it notes when the program started
+import replicore  # noqa: F401  first, because it notes when the program started
 import numpy as np
 
-from innards.acoustics import synthesize
-from innards.clip import Sound
-from innards.evidence import AngleTrack, Evidence, OrderSpectrum
-from innards import stages
-from innards.generator.cases import random_case
-from innards.generator.clips import make_clip
-from innards.generator.look import Look
-from innards.generator.simulate import simulate, total_play
-from innards.heavy import heavy_job
-from innards.mechanism import GROUND, Clutch, Mechanism, Mesh, Planetary
-from innards.measure import observe
-from innards.media import ClipError
-from innards.search import LISTS, MESHES, candidates, ratio_odds
-from innards.search.prior import LAYOUTS, Space, allowed_share, pairs
-from innards.shot import Camera
-from innards.simple import search as simple
-from innards.simple.listen import order_spectrum
-from innards.simple.weigh import weigh
-from innards.version import code_of
+from replicore.acoustics import synthesize
+from replicore.clip import Sound
+from replicore.evidence import AngleTrack, Evidence, OrderSpectrum
+from replicore import stages
+from replicore.generator.cases import random_case
+from replicore.generator.clips import make_clip
+from replicore.generator.look import Look
+from replicore.generator.simulate import simulate, total_play
+from replicore.heavy import heavy_job
+from replicore.mechanism import GROUND, Clutch, Mechanism, Mesh, Planetary
+from replicore.measure import observe
+from replicore.media import ClipError
+from replicore.search import LISTS, MESHES, candidates, ratio_odds
+from replicore.search.prior import LAYOUTS, Space, allowed_share, pairs
+from replicore.shot import Camera
+from replicore.simple import search as simple
+from replicore.simple.listen import order_spectrum
+from replicore.simple.weigh import weigh
+from replicore.version import code_of
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "search"
 MOVES = random_case, simulate

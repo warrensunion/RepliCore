@@ -6,15 +6,15 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from innards.evidence import AngleTrack, Evidence, OrderSpectrum
-from innards.media import ClipError
-from innards.mechanism import Clutch, Mechanism, Mesh, Planetary, Shaft
-from innards.search import candidates, find
-from innards.search.layouts import LISTS, Look, Rows
-from innards.search.prior import KINDS, LAYOUTS, SEATS, WAY, Space, allowed_share, axis_odds, pairs
-from innards.search.ratio import measure, ratio_odds
-from innards.search.sound import LOUD, QUIET, Tones, _tone
-from innards.simple.generate import one_mesh, two_mesh
+from replicore.evidence import AngleTrack, Evidence, OrderSpectrum
+from replicore.media import ClipError
+from replicore.mechanism import Clutch, Mechanism, Mesh, Planetary, Shaft
+from replicore.search import candidates, find
+from replicore.search.layouts import LISTS, Look, Rows
+from replicore.search.prior import KINDS, LAYOUTS, SEATS, WAY, Space, allowed_share, axis_odds, pairs
+from replicore.search.ratio import measure, ratio_odds
+from replicore.search.sound import LOUD, QUIET, Tones, _tone
+from replicore.simple.generate import one_mesh, two_mesh
 
 DEG = np.pi / 180
 

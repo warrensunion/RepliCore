@@ -101,7 +101,7 @@ def ratio_odds(evidence: list[Evidence], clutch: bool = False) -> RatioOdds:
         )
     followed = [e for e in clips if {"crank", "output"} <= {t.part for t in e.tracks}]
     if not followed:
-        raise ClipError("innards couldn't follow both the crank and the output in any clip, so it can't tell the gear ratio.")
+        raise ClipError("RepliCore couldn't follow both the crank and the output in any clip, so it can't tell the gear ratio.")
     fits = tuple(Fit(e.clip, _readings(e.track("crank"), e.track("output"), clutch)) for e in followed)
     _agree(fits)
     r = _grid(fits)

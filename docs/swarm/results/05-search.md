@@ -26,7 +26,7 @@ The tables below are from `73bd3e2`. The fixes since then only add warnings, and
 
 Every number here is synthetic. Commands are `PYTHONPATH=src python benchmarks/search.py ...`, and take the heavy-job lock themselves.
 
-**What works.** `innards.search.candidates(evidence)` lists one to three pairs in a row (external, internal, crown both ways round, worm, chain, idler), with odds that add up to 1 over everything it could have listed. `layouts=LISTS` adds planetary sets in all six seats, one-way clutches, belts and friction wheels. `tests/test_search.py` checks the odds against a count by brute force.
+**What works.** `replicore.search.candidates(evidence)` lists one to three pairs in a row (external, internal, crown both ways round, worm, chain, idler), with odds that add up to 1 over everything it could have listed. `layouts=LISTS` adds planetary sets in all six seats, one-way clutches, belts and friction wheels. `tests/test_search.py` checks the odds against a count by brute force.
 
 ### Is the true machine on the list?
 
