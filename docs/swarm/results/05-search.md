@@ -1,6 +1,26 @@
 # 05 Search
 
-**Where this stopped:** reviewed, fixed and frozen at `4e5542e`. Nothing in `src/`, `tests/` or `benchmarks/` may change after it. Next: the fast tests on a copy of that commit, then `score --seed 5100 --count 125` on the same copy, once (500 cases). If this line is still here, look for `data/work/results/F-*.txt` before running anything: if `F-heldout.txt` exists, the seeds have been read.
+**Where this stopped:** finished. The code was reviewed, fixed and frozen at `4e5542e`, and seeds 5100 to 5999 were read once from a copy of that commit. Nothing was changed because of them, and they can't be held out again. All 674 fast tests pass. What's left is for others: the lines for shared files at the end, `weigh` (job 06), and gears that can't be heard (job 04).
+
+## Held-out result
+
+`score --seed 5100 --count 125`: 500 made-up machines, all synthetic.
+
+| Held out, synthetic | Target | True tooth counts listed | In the top group | List, median and p95 | CPU s with odds, median and p95 |
+|---|---|---|---|---|---|
+| One mesh | 99% | 134 of 134 | 97% | 5,192 and 20,010 | 0.77 and 1.92 |
+| Two meshes | 99% | 125 of 125 | 62% | 7,180 and 20,060 | 0.80 and 1.48 |
+| Three meshes | 95% | **20 of 33 (61%)** | 9% | 11,150 and 17,790 | 1.06 and 1.95 |
+| Planetary, all layouts | 99% | **50 of 51 (98%)** | not weighed | 8,377 and 20,170 | not weighed |
+| With an idler | none | 30 of 34 (1 with its size) | 62% | 9,603 and 19,930 | 0.93 and 2.11 |
+| With a clutch, all layouts | none | 65 of 65 | not weighed | 12,220 and 20,250 | not weighed |
+| With a belt, all layouts | none | 17 of 58 | not weighed | 14,510 and 20,270 | not weighed |
+
+- **Met:** one and two meshes, and 10 s a case (the slowest took 5.3 s of CPU, all layouts).
+- **Missed:** three meshes, planetary sets by one machine (seed 5195), and the speed target. One and two meshes together take 0.78 s at the median and 1.78 s at p95, against 0.5 and 1.3.
+- All three kinds are right too in 1 of the 33 trains of three meshes. No case was refused or came out empty.
+
+## Seeds used while building
 
 The tables below are from `73bd3e2`. The fixes since then only add warnings, and lists for outputs that hardly turn.
 
@@ -8,7 +28,7 @@ Every number here is synthetic. Commands are `PYTHONPATH=src python benchmarks/s
 
 **What works.** `innards.search.candidates(evidence)` lists one to three pairs in a row (external, internal, crown both ways round, worm, chain, idler), with odds that add up to 1 over everything it could have listed. `layouts=LISTS` adds planetary sets in all six seats, one-way clutches, belts and friction wheels. `tests/test_search.py` checks the odds against a count by brute force.
 
-## Is the true machine on the list?
+### Is the true machine on the list?
 
 `score --seed 0 --count 70`, `score --seed 100 --count 70`, and `score --seed 100 --count 35 --lose`, which runs each case once per gear pair with that pair's tone taken out. These are job 01's machines turned by a hand, with honest tracker noise, job 02's sound and the real listener. Settings were chosen on seeds 0 to 69, and 100 to 169 were looked at too, so neither is held out.
 
