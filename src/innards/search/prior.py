@@ -40,7 +40,7 @@ RING_ROOM = 8  # closer than this and the teeth of a gear inside a ring foul eac
 class Space:
     """Which tooth counts are considered."""
 
-    least: int = 8
+    least: int = 5
     most: int = 80
     sun: int = 60
     ring: int = 120

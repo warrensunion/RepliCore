@@ -4,6 +4,7 @@
     python benchmarks/search.py sounds --seed 0 --count 60       the same, with their sound made by job 02's code and heard by
                                                                  the real listening stage
     python benchmarks/search.py score --seed 0 --count 60        is the true machine on the list, and at what cost
+    python benchmarks/search.py wheels --seed 0 --count 28       what searching for smaller and larger wheels costs and finds
     python benchmarks/search.py whole --seed 300 --count 100     the same on score.py's filmed clips, beside the simple search
     python benchmarks/search.py whole --made --seed 0 --count 10 the same on clips of job 01's machines, which have play
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from functools import lru_cache
@@ -48,6 +50,8 @@ DATA = Path(__file__).resolve().parents[1] / "data" / "search"
 MOVES = random_case, simulate
 HEARS = *MOVES, synthesize, order_spectrum
 LEVELS = 1, 2, 3, 4
+ENDS = {"8 to 80": 0, "5 to 7": 10, "81 to 120": 20}  # added to the level of a machine that has one wheel of this size
+RANGES = {"8 to 80": Space(least=8), "5 to 80": Space(), "8 to 120": Space(least=8, most=120)}
 DEG = np.pi / 180
 
 
@@ -75,12 +79,25 @@ def folder(*code) -> Path:
     return DATA / code_of(*code)
 
 
+def case(job: tuple[int, int, str]) -> tuple:
+    """One of job 01's machines and how it's filmed. From level 10 up, one wheel is swapped for a smaller or larger one
+    than job 01 ever makes."""
+    seed, level, action = job
+    m, *filming = random_case(seed, level % 10, action)
+    if level >= 10:
+        rng = np.random.default_rng([seed, level])
+        at, wheel = rng.integers(len(m.couplings)), str(rng.choice(["teeth_a", "teeth_b"]))
+        size = int(rng.integers(5, 8) if level < 20 else rng.integers(81, 121))
+        m = replace(m, couplings=tuple(replace(c, **{wheel: size}) if i == at else c for i, c in enumerate(m.couplings)))
+    return m, *filming
+
+
 def motion(job: tuple[int, int, str]) -> Motion:
-    """One of job 01's machines, turned by a hand, at 60 frames a second. Simulated once and then read from disk."""
+    """One of those machines, turned by a hand, at 60 frames a second. Simulated once and then read from disk."""
     seed, level, action = job
     file = folder(*MOVES) / f"{seed:05d}-{level}-{action}.npz"
     if not file.exists():
-        m, shot, _, _ = random_case(seed, level, action)
+        m, shot, _, _ = case(job)
         run = simulate(m, shot, seed)
         t = np.arange(int(shot.seconds * 60)) / 60
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -117,7 +134,7 @@ def hear(job: tuple[int, int, str]) -> Evidence:
     seen = tracks(m)
     file = folder(*HEARS) / f"{m.seed:05d}-{m.level}-{m.action}.npz"
     if not file.exists():
-        recording = random_case(m.seed, m.level, m.action)[3]
+        recording = case(job)[3]
         samples = synthesize(m.mechanism, m.t, m.angle, recording, m.seed)
         spectra = [order_spectrum(Sound(samples, 48_000, 0.0), t) for t in seen if t.turns >= 2]
         saved = {f"{s.reference}_{k}": v for s in spectra for k, v in (("top", s.orders[-1]), ("level", s.level_db.astype(np.float32)), ("resolution", s.resolution))}
@@ -347,9 +364,43 @@ def score(seed: int, count: int, lose: bool) -> None:
     print("all of it synthetic")
 
 
-def jobs(seed: int, count: int) -> list[tuple[int, int, str]]:
+def by_range(job: tuple[int, int, str]) -> list[dict]:
+    """One case, searched with each range of tooth counts."""
+    m, e, rows = motion(job).mechanism, hear(job), []
+    for name, space in RANGES.items():
+        start = time.process_time()
+        try:
+            found = candidates([e], space=space)
+        except ClipError:
+            found = []
+        row = {"wheel": job[1] // 10 * 10, "range": name, "cpu": time.process_time() - start, "length": len(found)}
+        row["listed"] = any(teeth(c.mechanism) == teeth(m) for c in found)
+        odds = verdict(found, e, m) if found else {"cpu": 0.0, "right": False, "sure": 0.0}
+        rows.append(row | {"both": row["cpu"] + odds["cpu"], "right": odds["right"], "sure": odds["sure"]})
+    return rows
+
+
+def score_wheels(seed: int, count: int) -> None:
+    levels = [end + level for end in ENDS.values() for level in (1, 2)]
+    with heavy_job(), ProcessPoolExecutor(2) as pool:
+        cases = list(pool.map(by_range, jobs(seed, count, levels), chunksize=2))
+    print("one or two outside pairs, where one wheel has   searched  cases  listed  in the top group  wrong but 90% sure  length median, p95   cpu s of the search median, p95   and with weigh")
+    for wheel, end in ENDS.items():
+        for name in RANGES:
+            some = [r for rows in cases for r in rows if (r["wheel"], r["range"]) == (end, name)]
+            of = lambda key: "  ".join(f"{v:7.4g}" for v in np.quantile([r[key] for r in some], [0.5, 0.95]))
+            wrong = sum(not r["right"] and r["sure"] >= 0.9 for r in some)
+            print(f"{wheel:>12s} teeth  {name:>8s}  {len(some):4d}  {sum(r['listed'] for r in some):4d}  {sum(r['right'] for r in some):4d}  {wrong:4d}  {of('length')}  {of('cpu')}  {of('both')}")
+    inside = [{r["range"]: r["right"] for r in rows} for rows in cases if not rows[0]["wheel"]]
+    for name in list(RANGES)[1:]:
+        lost, won = (sum(r["8 to 80"] == before and r[name] != before for r in inside) for before in (True, False))
+        print(f"of {len(inside)} machines inside 8 to 80, searching {name} loses the top spot of {lost} and wins it for {won}")
+    print("all of it synthetic")
+
+
+def jobs(seed: int, count: int, levels: Iterable[int] = LEVELS) -> list[tuple[int, int, str]]:
     """Every fourth clip is cranked slowly, as in job 01's own mix."""
-    return [(s, level, "crank_slow" if s % 4 == 3 else "crank_steady") for level in LEVELS for s in range(seed, seed + count)]
+    return [(s, level, "crank_slow" if s % 4 == 3 else "crank_steady") for level in levels for s in range(seed, seed + count)]
 
 
 def made(what, seed: int, count: int) -> list:
@@ -364,7 +415,7 @@ def made(what, seed: int, count: int) -> list:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=["motions", "sounds", "score", "whole"])
+    parser.add_argument("what", choices=["motions", "sounds", "score", "whole", "wheels"])
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--count", type=int, default=60)
     parser.add_argument("--lose", action="store_true", help="score: with one mesh tone missing, each in turn")
@@ -374,6 +425,8 @@ def main() -> None:
         return score(args.seed, args.count, args.lose)
     if args.what == "whole":
         return score_whole(args.seed, args.count, args.made)
+    if args.what == "wheels":
+        return score_wheels(args.seed, args.count)
     what = {"motions": motion, "sounds": hear}[args.what]
     print(len(made(what, args.seed, args.count)), f"{args.what} (synthetic)")
 

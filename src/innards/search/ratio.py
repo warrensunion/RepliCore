@@ -18,11 +18,12 @@ from ..evidence import AngleTrack, Evidence
 from ..media import ClipError
 
 UNSEEN = 0.35  # share of the tracks' own wobble that play too small to see may still shift the whole turn by
-LOOSE = 0.05  # chance that the fit took the wrong line
+LOOSE = 0.02  # chance that the fit took the wrong line. It did in 1 of 476 made-up motions
 MOST_PLAY = np.radians(10)  # at the output. 95% of job 01's machines have less, and the most was 26 degrees (synthetic)
 APART = 12.0  # nats by which two clips may disagree before they're refused
 CLUTCH = 1.7  # on 43 simulated clutches the errors were this many times what the spread of the pieces says
 PIECE = np.pi / 2  # a quarter turn of the crank
+STOP = np.radians(10)  # if the crank turns less than this, it might as well stand still
 STEADY = "crank_steady", "crank_slow"
 
 
@@ -142,7 +143,10 @@ def measure(crank: AngleTrack, output: AngleTrack, clutch: bool = False) -> tupl
 
 
 def _outermost(x: np.ndarray, y: np.ndarray, plain: float, wobble: float) -> tuple[float, float]:
-    """Slope of the line that most frames lie closest to, and how much worse it is known than from a line through all."""
+    """Slope of the line that most of the turning lies closest to, and how much worse it is known than from a line through
+    all of it. Frames taken while the hand stops count together as one, because a line of any slope fits them."""
+    at = np.floor(np.abs(x - x[0]) / STOP).astype(int)
+    count = 1 / np.bincount(at)[at]
     best, held, slope = 0.0, 0.0, plain
     lines = [(plain, float(np.mean(y - plain * x)))]
     for side in (1, -1):
@@ -154,7 +158,7 @@ def _outermost(x: np.ndarray, y: np.ndarray, plain: float, wobble: float) -> tup
                 break
             steep, offset = np.polyfit(x[on], y[on], 1)
         else:
-            close = np.maximum(2.5**2 - ((y - steep * x - offset) / wobble) ** 2, 0).sum()
+            close = count @ np.maximum(2.5**2 - ((y - steep * x - offset) / wobble) ** 2, 0)
             if close > best:
                 best, held, slope = close, float(((x[on] - x[on].mean()) ** 2).sum()), float(steep)
     everything = float(((x - x.mean()) ** 2).sum())

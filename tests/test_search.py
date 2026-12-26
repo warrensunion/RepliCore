@@ -12,7 +12,7 @@ from innards.mechanism import Clutch, Mechanism, Mesh, Planetary, Shaft
 from innards.search import candidates, find
 from innards.search.layouts import LISTS, Look, Rows
 from innards.search.prior import KINDS, LAYOUTS, SEATS, WAY, Space, allowed_share, axis_odds, pairs
-from innards.search.ratio import ratio_odds
+from innards.search.ratio import measure, ratio_odds
 from innards.search.sound import LOUD, QUIET, Tones, _tone
 from innards.simple.generate import one_mesh, two_mesh
 
@@ -53,6 +53,22 @@ def test_play_between_the_teeth_does_not_rule_out_the_true_ratio(play, when):
     for seed in range(5):
         odds = ratio_odds([turning(-3.0, 11, play * DEG, when, seed=seed)])
         assert odds(-3.0) > odds(odds.best) - 4.5  # within three standard errors
+
+
+def test_frames_from_before_the_hand_starts_do_not_outvote_the_turning():
+    """Behind a clutch the output's lead keeps changing, so no line holds for long. Frames in which nothing moves yet lie on
+    a line of any slope, and with this seed, 1 in 300, they outnumbered those on any other."""
+    rng = np.random.default_rng(199)
+    turn = np.r_[np.zeros(30), np.cumsum(np.r_[np.linspace(0, 1, 40), np.ones(500)])]
+    turn *= 13 / turn[-1]
+    lead = np.cumsum(np.maximum(np.sin(2 * np.pi * turn + 1) + rng.normal(0, 0.2), 0) * np.gradient(turn)) * 2.5 * rng.uniform(0.5, 2)
+    t = np.arange(len(turn)) / 60
+    tracks = [
+        AngleTrack(part, t, angle + rng.normal(0, 0.07 * DEG, len(t)), np.full(len(t), 0.07 * DEG), 0.1 * DEG, 0.1 * DEG)
+        for part, angle in (("crank", 2 * np.pi * turn), ("output", -1.7 * 2 * np.pi * turn - lead))
+    ]
+    plain = 1.7 + lead[-1] / (2 * np.pi * 13)
+    assert measure(*tracks)[0] == pytest.approx(-plain, rel=0.05)
 
 
 def test_the_odds_are_a_density():
@@ -324,6 +340,16 @@ def test_the_true_gears_are_listed_with_play(m, play):
     e = seen_and_heard(m)
     e = replace(e, tracks=turning(m.speeds()["output"], 12, play * DEG, "every turn").tracks)
     assert drivetrain(m) in trains(candidates([e]))
+
+
+@pytest.mark.parametrize("m", [one_mesh(6, 40), one_mesh(33, 5), two_mesh(45, 7, 31, 23)])
+def test_wheels_of_five_to_seven_teeth_are_listed(m):
+    assert drivetrain(m) in trains(candidates([seen_and_heard(m)]))
+
+
+def test_larger_wheels_are_listed_when_asked_for():
+    m = two_mesh(104, 16, 31, 23)
+    assert drivetrain(m) in trains(candidates([seen_and_heard(m)], space=Space(most=120)))
 
 
 def test_three_pairs_survive_a_muted_tone_and_five_false_ones():

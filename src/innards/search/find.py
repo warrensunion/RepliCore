@@ -17,10 +17,10 @@ from .sound import Tones
 MESHES = "pair", "two pairs", "three pairs"  # all that a twin can be built of until job 08 is done
 NEAR = 14.0  # ratios this many nats below the best are still looked at
 SHARP = 5.0  # and this many for three pairs, because there are too many to look further
-RARE = 5e-6  # machines with less than this share of the odds, for each unit their layout had before, aren't listed
+RARE = 1e-5  # machines with less than this share of the odds, for each unit their layout had before, aren't listed
 MOST = 20_000
 WARN = 0.05  # even a clean clip leaves 1 to 3% on trains of three pairs that aren't listed, which is no news to anyone
-EACH = 300  # the best of every layout are listed however unlikely it is, because the sound is judged better later on
+EACH = 100  # the best of every layout are listed however unlikely it is, because the sound is judged better later on
 
 
 class Found(list):
@@ -74,7 +74,7 @@ def _list(name: str, space: Space, evidence: list[Evidence], odds: RatioOdds, be
     for e in evidence:
         certain = fits[e.clip].likeliest(best).certain if e.clip in fits else ("crank", "output")
         heard.append(tuple(s for s in e.spectra if s.reference in certain))
-    tones = Tones(heard, abs(best), odds.sigma)
+    tones = Tones(heard, abs(best), odds.sigma, space.most)
     if name == "three pairs" and not any(heard):
         return _unlisted(space, way, odds)
     crank = next(e.track("crank") for e in evidence if e.clip in fits)

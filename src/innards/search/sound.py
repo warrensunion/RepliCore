@@ -19,23 +19,23 @@ DROWNED = 0.12  # share of tones that nobody hears
 FADES = 0.03  # share that's heard up to a given overtone and drowns above it, for each one but the last
 STRAYS = 2.0  # widths by which the highest line may miss its place when the ratio is off
 FOUND = 8.0  # a tone that's heard earns no more than this. Something else may make one, and it could sit in some 3,000 places
-MOST = 80
 
 
 class Tones:
     """Scores in nats. `crank[a]` is for a teeth on the crank, `output[d]` for d on the output, `both[a, d]` for the two
     in one machine, and `together` for tones at any numbers of cycles per turn of the crank."""
 
-    def __init__(self, clips: list[tuple[OrderSpectrum, ...]], ratio: float, error: float = 0.0):
-        """ratio: turns of the output per turn of the crank, without its sign. error: how far off it may be, in the same."""
+    def __init__(self, clips: list[tuple[OrderSpectrum, ...]], ratio: float, error: float = 0.0, most: int = 80):
+        """ratio: turns of the output per turn of the crank, without its sign. error: how far off it may be, in the same.
+        most: teeth on the largest gear."""
         self.ratio = ratio
-        self.clips = [{s.reference: _Curve(s, ratio, error) for s in spectra} for spectra in clips if spectra]
+        self.clips = [{s.reference: _Curve(s, ratio, error, most) for s in spectra} for spectra in clips if spectra]
         self.width = max((c.width for clip in self.clips for c in clip.values()), default=0.05)
-        teeth = np.arange(MOST + 1.0)
+        teeth = np.arange(most + 1.0)
         self.crank = self.together((teeth, "crank"))
         self.output = self.together((teeth * ratio, "output"))
         a, d = (v.ravel() for v in np.meshgrid(teeth, teeth, indexing="ij"))
-        self.both = self.together((a, "crank"), (d * ratio, "output")).reshape(MOST + 1, -1)
+        self.both = self.together((a, "crank"), (d * ratio, "output")).reshape(most + 1, -1)
 
     def together(self, *tones: tuple[np.ndarray, str] | tuple[np.ndarray, str, np.ndarray]) -> np.ndarray:
         """Score of machines that make all these tones, each given as (cycles per crank turn, the visible shaft whose turns
@@ -101,12 +101,12 @@ def _on(order: np.ndarray, tone: np.ndarray, width: float) -> np.ndarray:
 class _Curve:
     """One spectrum, turned into what a line at each place is worth."""
 
-    def __init__(self, s: OrderSpectrum, ratio: float, error: float):
+    def __init__(self, s: OrderSpectrum, ratio: float, error: float, most: int):
         self.scale = 1.0 if s.reference == "crank" else 1 / ratio  # its orders per cycle per crank turn
         self.step = s.orders[1] - s.orders[0]
         self.top = s.orders[-1]
         self.width = s.resolution / self.scale
-        self.drift = error / ratio * min(self.top, LINES * MOST * max(1.0, ratio) * self.scale) / s.resolution
+        self.drift = error / ratio * min(self.top, LINES * most * max(1.0, ratio) * self.scale) / s.resolution
         reach = max(1, int(round(s.resolution / self.step)))
         self.level = np.lib.stride_tricks.sliding_window_view(np.pad(s.level_db, reach, mode="edge"), 2 * reach + 1).max(axis=1)
         # Every whole order of a visible shaft carries some sound, because no two teeth are alike, so those places are
