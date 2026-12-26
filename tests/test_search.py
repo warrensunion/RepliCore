@@ -110,6 +110,7 @@ def by_hand(space):
     sizes, out = range(space.least, space.most + 1), {}
     for kind, share in KINDS.items():
         allowed = [(a, b) for a in (range(1, 5) if kind == "worm" else sizes) for b in sizes if kind != "internal" or abs(a - b) >= 8]
+        allowed = [(a, b) for a, b in allowed if kind != "worm" or b >= 10]
         round_ones = {}
         for a, b in allowed if kind != "worm" else ():
             low = a // np.gcd(a, b), b // np.gcd(a, b)
@@ -134,6 +135,15 @@ def test_pair_priors_match_a_count_by_hand():
 @pytest.mark.parametrize("space", [SMALL, Space()])
 def test_pair_priors_add_up_to_one(space):
     assert sum(t.sum() for t in pairs(space).values()) == pytest.approx(1)
+
+
+def test_no_worm_turns_a_wheel_of_fewer_than_ten_teeth():
+    """Nobody makes one. When 1:5 was allowed, it took the top spot from four ordinary pairs out of 30 on film, because a
+    worm with one thread has a tone at every whole turn of the crank and claims whatever is there."""
+    assert not pairs()["worm"][:, :10].any() and pairs()["worm"][1:5, 10:].all()
+    found = candidates([seen_and_heard(one_mesh(60, 12))])
+    wheels = [c.teeth_b for f in found for c in f.mechanism.couplings if c.kind == "worm"]
+    assert min(wheels, default=10) >= 10
 
 
 def test_two_and_three_pairs_share_what_equal_neighbours_would_have_had():

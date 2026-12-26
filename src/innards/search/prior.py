@@ -30,6 +30,7 @@ WAY = {"external": -1, "chain": 1, "internal": 1, "idler": 1, "crown": 1, "crown
 SEATS = [("ring", "carrier", "sun"), ("carrier", "ring", "sun"), ("sun", "ring", "carrier"), ("carrier", "sun", "ring"), ("ring", "sun", "carrier"), ("sun", "carrier", "ring")]  # turned, fixed, driven
 SMOOTH = {"belt": 0.4, "crossed belt": 0.2, "friction": 0.4}
 STARTS = 4  # threads on a worm
+WHEEL = 10  # fewest teeth on the wheel a worm turns: the lowest in table 15-10 of Shigley's Mechanical Engineering Design, which goes from 40 for blunt teeth down to 10 for sharp ones
 ROUND = 0.3  # share of pairs whose ratio is made of numbers up to 5
 ONE_AXIS = {"planetary": 1.0, "planetary, clutch": 1.0, "two pairs": 0.15, "three pairs": 0.1, "belt, pair": 0.1, "pair, belt": 0.1, "linkage": 0.05}  # chance that the crank and the output turn about the same line. The other layouts can't
 SAME_SIZE = 0.8  # chance that both pairs of such a train have teeth of one size
@@ -54,7 +55,7 @@ def pairs(space: Space = Space()) -> dict[str, np.ndarray]:
     out = {}
     for kind, share in KINDS.items():
         if kind == "worm":
-            out[kind] = share * _even((a >= 1) & (a <= STARTS) & (b >= space.least))
+            out[kind] = share * _even((a >= 1) & (a <= STARTS) & (b >= max(space.least, WHEEL)))
             continue
         fits = gears & (abs(a - b) >= RING_ROOM) if kind == "internal" else gears
         out[kind] = share * _teeth(fits, a, b)
