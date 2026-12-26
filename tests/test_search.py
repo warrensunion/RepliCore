@@ -5,9 +5,12 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from innards.evidence import AngleTrack, Evidence
+from innards.evidence import AngleTrack, Evidence, OrderSpectrum
 from innards.media import ClipError
+from innards.search.prior import KINDS, Space, allowed_share, pairs
 from innards.search.ratio import ratio_odds
+from innards.search.sound import Tones
+from innards.simple.generate import one_mesh, two_mesh
 
 DEG = np.pi / 180
 
@@ -77,3 +80,100 @@ def test_a_clip_has_to_show_the_crank_turning_one_way():
     with pytest.raises(ClipError, match="crank_steady"):
         ratio_odds([replace(turning(-3.0), action="reverse")])
 
+
+
+SMALL = Space(least=8, most=12)  # small enough to go through by hand
+
+
+def by_hand(space):
+    """Every pair of wheels with its share, worked out the slow way: {(kind, a, b): probability}."""
+    sizes, out = range(space.least, space.most + 1), {}
+    for kind, share in KINDS.items():
+        allowed = [(a, b) for a in (range(1, 5) if kind == "worm" else sizes) for b in sizes if kind != "internal" or abs(a - b) >= 8]
+        round_ones = {}
+        for a, b in allowed if kind != "worm" else ():
+            low = a // np.gcd(a, b), b // np.gcd(a, b)
+            if max(low) <= 5:
+                round_ones.setdefault(low, []).append((a, b))
+        for pair in allowed:
+            out[kind, *pair] = share / len(allowed) * (0.7 if round_ones else 1)
+        for ones in round_ones.values():
+            for pair in ones:
+                out[kind, *pair] += share * 0.3 / len(round_ones) / len(ones)
+    whole = sum(out.values())  # a kind that this small space has no room for
+    return {k: v / whole for k, v in out.items()}
+
+
+def test_pair_priors_match_a_count_by_hand():
+    table = pairs(SMALL)
+    for (kind, a, b), p in by_hand(SMALL).items():
+        assert table[kind][a, b] == pytest.approx(p, rel=1e-12), (kind, a, b)
+    assert sum(t.sum() for t in table.values()) == pytest.approx(1)
+
+
+@pytest.mark.parametrize("space", [SMALL, Space()])
+def test_pair_priors_add_up_to_one(space):
+    assert sum(t.sum() for t in pairs(space).values()) == pytest.approx(1)
+
+
+def test_two_and_three_pairs_share_what_equal_neighbours_would_have_had():
+    """Two outside gears of the same size on one shaft are an idler, which is a kind of its own."""
+    one = by_hand(SMALL)
+    touch = lambda x, y: x[0] in ("external", "idler") and y[0] in ("external", "idler") and x[2] == y[1]
+    two = sum(p * q for x, p in one.items() for y, q in one.items() if not touch(x, y))
+    assert allowed_share(SMALL, 2) == pytest.approx(two)
+    few = {k: v for k, v in one.items() if k[0] != "idler"}
+    first = {}
+    for x, p in few.items():
+        first[x[0] == "external", x[2]] = first.get((x[0] == "external", x[2]), 0) + p
+    three = sum(
+        p * q * r for (outside, b), p in first.items() for y, q in few.items() if not (outside and y[0] == "external" and b == y[1])
+        for z, r in few.items() if not touch(y, z)
+    )
+    assert allowed_share(SMALL, 3) == pytest.approx(three / sum(few.values()) ** 3)
+
+
+def heard(m, reference="crank", turns=12.0, mute=(), extra=(), seed=0):
+    """Noise like a real listener's, with 25 dB lines at the first 12 multiples of every mesh tone, whole orders of both
+    visible shafts a little up, and `extra` tones that no gear makes. `mute` names meshes that nobody hears."""
+    rng = np.random.default_rng(seed)
+    speed = {k: abs(v) for k, v in m.speeds().items()}
+    orders = np.arange(0, 420, 0.25 / turns)
+    level = 10 * np.log10(np.convolve(rng.exponential(1, len(orders)), np.ones(4) / 4, "same") + 1e-3)
+    tones = [(o / speed[reference], 25) for i, o in m.mesh_orders() if i not in mute] + [(o, 25) for o in extra]
+    for tone, loud in [(1.0, 4), (speed["output"] / speed["crank"] if reference == "crank" else speed["crank"] / speed["output"], 4), *tones]:
+        k = np.arange(1, int(419 / tone) + 1)[: 12 if loud > 9 else None]
+        for i in np.round(k * tone * 4 * turns).astype(int):
+            level[i - 1 : i + 2] = np.maximum(level[i - 1 : i + 2], rng.normal(loud, 3))
+    return OrderSpectrum(reference, orders, level, 1 / turns)
+
+
+def seen_and_heard(m, turns=12.0, **sound):
+    """Honest tracks and both spectra of a machine turned by hand."""
+    r = m.speeds()["output"]
+    e = turning(r, turns)
+    return replace(e, spectra=(heard(m, "crank", turns, **sound), heard(m, "output", turns * abs(r), **sound)))
+
+
+def test_a_gear_that_is_there_scores_above_every_other():
+    tones = Tones([seen_and_heard(one_mesh(45, 16))], 45 / 16)
+    assert tones.crank.argmax() == 45 and tones.output.argmax() == 16
+    assert tones.crank[45] > 8 and np.sort(tones.crank)[-2] < 0.6 * tones.crank[45]
+    assert tones.at(np.array([45.0]))[0] == pytest.approx(tones.crank[45], abs=2)
+
+
+def test_a_tone_nobody_hears_costs_three_at_most():
+    tones = Tones([seen_and_heard(two_mesh(45, 16, 31, 23), mute=(0,))] * 2, 45 * 31 / 16 / 23)
+    assert -3 <= tones.crank.min() and tones.crank[45] < 3 and tones.output[23] > 8
+
+
+def test_lines_that_two_gears_share_count_once():
+    """45:15 alone makes every line that 45:30 and then 30:15 would make."""
+    tones = Tones([seen_and_heard(one_mesh(45, 15))], 3.0)
+    assert tones.both[45, 15] == pytest.approx(tones.crank[45], abs=0.01)
+    assert tones.both[45, 30] < tones.crank[45] + 1  # every line of the second is the first's second, fourth, sixth...
+
+
+def test_without_sound_every_tone_is_as_good():
+    tones = Tones([turning(-3.0)], 3.0)
+    assert not tones.crank.any() and not tones.both.any() and not tones.at(np.array([20.5])).any()
