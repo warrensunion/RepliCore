@@ -196,6 +196,7 @@ def look_for(job: tuple) -> dict:
         for key, how in (("exact", {"idlers": True}), ("listed", {}), ("counts", {"kinds": False})):
             true = teeth(m.mechanism, **how)
             row[name + key] = next((i for i, x in alike if teeth(x, **how) == true), None)
+        row[name + "alike"] = next((i for i, x in alike if look(x) == look(m.mechanism)), row[name + "listed"])
         if row[name + "counts"] is not None:
             size = len(teeth(m.mechanism))
             row[name + "own"] = sum(len(teeth(c.mechanism)) == size for c in found[: row[name + "counts"]])
@@ -207,10 +208,14 @@ def look_for(job: tuple) -> dict:
     return row
 
 
+def look(m: Mechanism) -> tuple:
+    """What a clip shows of a machine: how far the output turns, and the tones."""
+    return round(m.speeds()["output"], 6), tuple(sorted({round(o, 6) for _, o in m.mesh_orders()}))
+
+
 def verdict(found: list, e: Evidence, true: Mechanism) -> dict:
     """What `weigh` makes of a list: whether the group it trusts most sounds and turns like the true machine, how sure it
     is, and how long it takes."""
-    look = lambda m: (round(m.speeds()["output"], 6), tuple(sorted({round(o, 6) for _, o in m.mesh_orders()})))
     start = time.process_time()
     odds = weigh(found, [e])
     row = {"cpu": time.process_time() - start, "right": False, "sure": odds.none_of_these}
@@ -275,14 +280,14 @@ def score(seed: int, count: int, lose: bool) -> None:
         cases = [(*job[:3], i) for job in cases for i in range(len(motion(job[:3]).mechanism.mesh_orders()))]
     with heavy_job(), ProcessPoolExecutor(2) as pool:
         rows = list(pool.map(look_for, cases, chunksize=4))
-    print(f"{'kind':16s} cases  listed  counts only  idler size too   length median, p95   cpu s median, p95, most   left out")
+    print(f"{'kind':16s} cases  listed  counts only  idler size too  or one with its ratio and tones   length median, p95   cpu s median, p95, most   left out")
     order = "one mesh", "two meshes", "three meshes", "planetary", "with an idler", "with a clutch", "with a belt"
     for kind in order:
         some = [r for r in rows if r["kind"] == kind]
         if some:
             hit = lambda key: f"{sum(r.get(key) is not None for r in some):3d} {np.mean([r.get(key) is not None for r in some]):4.0%}"
             of = lambda key, *q: "  ".join(f"{v:7.4g}" for v in np.quantile([r.get(key, 0) for r in some], q))
-            print(f"{kind:16s} {len(some):4d}  {hit('listed')}  {hit('counts')}  {hit('exact')}  {of('length', 0.5, 0.95)}  {of('cpu', 0.5, 0.95, 1)}  {np.mean([r.get('left', 1) for r in some]):.3f}")
+            print(f"{kind:16s} {len(some):4d}  {hit('listed')}  {hit('counts')}  {hit('exact')}  {hit('alike')}  {of('length', 0.5, 0.95)}  {of('cpu', 0.5, 0.95, 1)}  {np.mean([r.get('left', 1) for r in some]):.3f}")
     served = [r for r in rows if "odds cpu" in r]
     print("\nThe layouts in service, and the odds that weigh gives them")
     print(f"{'kind':16s} cases  listed  counts only   in the top group  how sure   length median, p95   cpu s median, p95: search  odds  both")
@@ -294,6 +299,8 @@ def score(seed: int, count: int, lose: bool) -> None:
             both = lambda v: "  ".join(f"{q:5.4g}" for q in np.quantile(v, [0.5, 0.95]))
             print(f"{kind:16s} {len(some):4d}  {hit('meshes listed')}  {hit('meshes counts')}  {of('odds right').mean():6.0%}  {of('odds sure').mean():6.0%}  {both(of('meshes length'))}  {both(of('meshes cpu'))}  {both(of('odds cpu'))}  {both(of('meshes cpu') + of('odds cpu'))}")
     missed = [r for r in rows if r.get("listed") is None]
+    where = DATA / f"score-{seed}-{count}{'-lose' if lose else ''}.json"
+    where.write_text(json.dumps(rows), encoding="utf-8")
     for r in missed:
         print("missed", r["seed"], r["level"], r["kind"], r["teeth"], "" if r["lost"] is None else f"tone {r['lost']} lost", f"ratio {r['below']:.1f} nats below", r.get("error", "")[:60])
     print("all of it synthetic")
