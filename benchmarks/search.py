@@ -5,6 +5,7 @@
                                                                  the real listening stage
     python benchmarks/search.py score --seed 0 --count 60        is the true machine on the list, and at what cost
     python benchmarks/search.py whole --seed 300 --count 100     the same on score.py's filmed clips, beside the simple search
+    python benchmarks/search.py whole --made --seed 0 --count 10 the same on clips of job 01's machines, which have play
 
 Motions are kept in data/search/, in a folder named after the code that made them. Tune on seeds below 1000.
 """
@@ -18,6 +19,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import innards  # noqa: F401  first, because it notes when the program started
 import numpy as np
@@ -25,13 +27,18 @@ import numpy as np
 from innards.acoustics import synthesize
 from innards.clip import Sound
 from innards.evidence import AngleTrack, Evidence, OrderSpectrum
+from innards import stages
 from innards.generator.cases import random_case
+from innards.generator.clips import make_clip
+from innards.generator.look import Look
 from innards.generator.simulate import simulate, total_play
 from innards.heavy import heavy_job
 from innards.mechanism import GROUND, Clutch, Mechanism, Mesh, Planetary
+from innards.measure import observe
 from innards.media import ClipError
 from innards.search import LISTS, MESHES, candidates, ratio_odds
 from innards.search.prior import LAYOUTS, Space, allowed_share, pairs
+from innards.shot import Camera
 from innards.simple import search as simple
 from innards.simple.listen import order_spectrum
 from innards.simple.weigh import weigh
@@ -236,33 +243,63 @@ def plain(found: list) -> list:
     return [replace(c, log_prior=c.log_prior + float(np.log(0.5 / share[n]))) for c, n in rows if n in share]
 
 
-def whole(seed: int) -> dict:
-    """One of score.py's clips, filmed, tracked and heard by the simple stages, through both searches."""
-    from score import film, measured
+def filmed(job: tuple[int, int, str]) -> Evidence:
+    """One of job 01's machines on film, play and all, as the stages in service measure it. The picture is a clean one
+    without a hand, because today's tracker loses what a hand covers. The clip itself isn't kept."""
+    seed, level, action = job
+    file = folder(random_case, make_clip, observe, stages.track, stages.listen) / f"{seed:05d}-{level}-{action}.json"
+    if not file.exists():
+        m, shot, _, recording = random_case(seed, level, action)
+        look = replace(Look.random(np.random.default_rng(seed), Camera()), hand=False)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory() as place:
+            e = observe(make_clip(m, Path(place) / file.stem, shot, Camera(), recording, seed, look=look))
+        half = file.with_suffix(".part.json")
+        e.save(half)
+        half.replace(file)
+    return Evidence.load(file)
 
-    folder = film(seed)
-    e = measured(folder)
-    true = Mechanism.from_json(json.loads((folder / "truth.json").read_text(encoding="utf-8"))["mechanism"])
-    row = {"seed": seed, "meshes": len(true.couplings), "teeth": teeth(true)}
-    ours = candidates([e])
-    for name, found in (("simple", simple.candidates([e])), ("ours", ours), ("ours, plain prior", plain(ours))):
+
+def whole(job: int | tuple[int, int, str]) -> dict:
+    """A clip that was filmed, tracked and heard by the stages in service, through both searches. A number stands for one
+    of score.py's clips."""
+    if isinstance(job, int):
+        from score import film, measured
+
+        place = film(job)
+        e = measured(place)
+        true = Mechanism.from_json(json.loads((place / "truth.json").read_text(encoding="utf-8"))["mechanism"])
+    else:
+        e, true = filmed(job), motion(job).mechanism
+    row = {"seed": job if isinstance(job, int) else job[:2], "meshes": len(true.couplings), "kind": kind_of(true), "teeth": teeth(true)}
+    ours = simple_ones = []
+    try:
+        odds = ratio_odds([e])
+        row["off"] = (odds.best - true.speeds()["output"]) / odds.sigma
+        ours = candidates([e])
+        simple_ones = simple.candidates([e])
+    except ClipError as error:
+        row["error"] = str(error)
+    for name, found in (("simple", simple_ones), ("ours", ours), ("ours, plain prior", plain(ours))):
         at = next((i for i, c in enumerate(found) if teeth(c.mechanism) == teeth(true)), None)
-        row[name] = {"length": len(found), "listed": at is not None, **verdict(found, e, true)}
+        odds = verdict(found, e, true) if found else {"cpu": 0.0, "right": False, "sure": 0.0}
+        row[name] = {"length": len(found), "listed": at is not None, **odds}
     return row
 
 
-def score_whole(seed: int, count: int) -> None:
+def score_whole(seed: int, count: int, ours: bool = False) -> None:
+    wanted = [j for j in jobs(seed, count) if j[1] < 4] if ours else range(seed, seed + count)
     with heavy_job(), ProcessPoolExecutor(2) as pool:
-        rows = list(pool.map(whole, range(seed, seed + count)))
-    print(f"{'':28s} clips  listed  in the top group  how sure  length  cpu s of weigh")
-    for meshes in (1, 2):
-        some = [r for r in rows if r["meshes"] == meshes]
+        rows = list(pool.map(whole, wanted))
+    print(f"{'':33s} clips  listed  in the top group  how sure  length  cpu s of weigh")
+    for kind in sorted({r["kind"] for r in rows}):
+        some = [r for r in rows if r["kind"] == kind]
         for name in ("simple", "ours", "ours, plain prior"):
             of = lambda key: np.array([r[name][key] for r in some], float)
-            print(f"{meshes} mesh  {name:20s} {len(some):5d}  {of('listed').mean():6.0%}  {of('right').sum():6.0f} {of('right').mean():8.0%}  {of('sure').mean():8.0%}  {np.median(of('length')):6.0f}  {np.median(of('cpu')):.2f}")
+            print(f"{kind:14s} {name:18s} {len(some):5d}  {of('listed').mean():6.0%}  {of('right').sum():6.0f} {of('right').mean():8.0%}  {of('sure').mean():8.0%}  {np.median(of('length')):6.0f}  {np.median(of('cpu')):.2f}")
     for r in rows:
         if r["simple"]["right"] != r["ours"]["right"] or not r["ours"]["listed"]:
-            print(r["seed"], r["teeth"], {k: (v["listed"], v["right"], round(v["sure"], 2)) for k, v in r.items() if isinstance(v, dict)})
+            print(r["seed"], r["teeth"], {k: (v["listed"], v["right"], round(v["sure"], 2)) for k, v in r.items() if isinstance(v, dict)}, f"ratio off by {r.get('off', np.nan):.1f} errors", r.get("error", "")[:70])
     print("all of it synthetic")
 
 
@@ -327,11 +364,12 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--count", type=int, default=60)
     parser.add_argument("--lose", action="store_true", help="score: with one mesh tone missing, each in turn")
+    parser.add_argument("--made", action="store_true", help="whole: film job 01's machines instead of score.py's")
     args = parser.parse_args()
     if args.what == "score":
         return score(args.seed, args.count, args.lose)
     if args.what == "whole":
-        return score_whole(args.seed, args.count)
+        return score_whole(args.seed, args.count, args.made)
     what = {"motions": motion, "sounds": hear}[args.what]
     print(len(made(what, args.seed, args.count)), f"{args.what} (synthetic)")
 
