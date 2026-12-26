@@ -166,6 +166,17 @@ def test_a_gear_that_is_there_scores_above_every_other():
     assert tones.together((np.array([45.0]), "crank"))[0] == pytest.approx(tones.crank[45], abs=2)
 
 
+def test_places_that_both_shafts_turn_past_are_expected_to_be_louder():
+    """In a train of 1 to 3, every whole order of the crank is one of the output too and holds the clutter of both. Judged
+    as the output's alone, nearly all of them were loud, and trains of three pairs that aren't there beat the true one."""
+    rng, orders = np.random.default_rng(0), np.arange(0, 420, 0.005)
+    level = rng.normal(0, 2, len(orders))
+    level[::200] += 6  # whole orders of the output
+    level[::600] += 6  # and of the crank, which turns three times as fast
+    curve = Tones([OrderSpectrum("output", orders, level, 0.02)], 1 / 3).curves[0]
+    assert np.mean(curve.lines(np.arange(1.0, 140)) > 0) < 0.1
+
+
 def test_a_tone_nobody_hears_costs_three_at_most():
     tones = Tones(seen_and_heard(two_mesh(45, 16, 31, 23), mute=(0,)).spectra * 2, 45 * 31 / 16 / 23)
     assert tones.crank.min() >= -3 and tones.crank[45] < 3 and tones.output[23] > 7
@@ -333,6 +344,17 @@ def test_what_unheard_trains_of_three_pairs_are_worth_matches_a_count_by_hand(ra
     likely = np.multiply.outer(np.multiply.outer(chance, chance), chance)
     by_hand = LAYOUTS["three pairs"] * float((likely * np.exp(odds(three.ravel()).reshape(three.shape))).sum())
     assert find._unlisted(space, 1, odds).lost == pytest.approx(by_hand, rel=0.1)
+
+
+@pytest.mark.parametrize("play", [2, 4, 8, 12])
+@pytest.mark.parametrize("m", [one_mesh(45, 15), two_mesh(20, 30, 15, 30)])
+def test_play_that_hides_in_a_trackers_loose_claims_leaves_the_true_gears_listed(m, play):
+    """Today's tracker claims half a degree and does far better. Play of a few times that can pass for a slanted line, so
+    the ratio comes out wrong, and only the wide part of its odds keeps the true gears."""
+    e = seen_and_heard(m)
+    late = turning(m.speeds()["output"], play=play * DEG)
+    e = replace(e, tracks=tuple(replace(t, drift=0.5 * DEG, end_to_end=None) for t in late.tracks))
+    assert drivetrain(m) in trains(candidates([e]))
 
 
 def test_without_sound_it_says_that_much_is_left_out():

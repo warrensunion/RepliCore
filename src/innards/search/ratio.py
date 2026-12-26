@@ -142,8 +142,8 @@ def measure(crank: AngleTrack, output: AngleTrack, clutch: bool = False) -> tupl
 
 
 def _outermost(x: np.ndarray, y: np.ndarray, plain: float, wobble: float) -> tuple[float, float]:
-    """Slope of the line that most frames lie on, and how much worse it is known than from a line through all frames."""
-    most, held, slope = 0, 0.0, plain
+    """Slope of the line that most frames lie closest to, and how much worse it is known than from a line through all."""
+    best, held, slope = 0.0, 0.0, plain
     lines = [(plain, float(np.mean(y - plain * x)))]
     for side in (1, -1):
         lines += [(plain + side * steep, side * offset) for steep, offset in _facets(x, side * (y - plain * x))]
@@ -154,8 +154,9 @@ def _outermost(x: np.ndarray, y: np.ndarray, plain: float, wobble: float) -> tup
                 break
             steep, offset = np.polyfit(x[on], y[on], 1)
         else:
-            if on.sum() > most:
-                most, held, slope = on.sum(), float(((x[on] - x[on].mean()) ** 2).sum()), float(steep)
+            close = np.maximum(2.5**2 - ((y - steep * x - offset) / wobble) ** 2, 0).sum()
+            if close > best:
+                best, held, slope = close, float(((x[on] - x[on].mean()) ** 2).sum()), float(steep)
     everything = float(((x - x.mean()) ** 2).sum())
     return slope, float(np.sqrt(everything / held)) if held else 3.0
 

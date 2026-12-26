@@ -106,8 +106,8 @@ class _Curve:
         gaps = ~on_own & ~on_other & (s.orders > 3 * s.resolution)
         self.gap = np.quantile(self.level[gaps], 1 - CHANCE) if gaps.any() else np.inf
         limits = [self._typical(x) for x in (self.own, self.other)]
-        self.limit = np.where(on_own, limits[0], np.where(on_other, limits[1], self.gap))
-        self.worth = np.where(self.level > np.maximum(self.limit, self.gap), LOUD, QUIET)
+        self.limit = np.maximum(np.where(on_own, limits[0], self.gap), np.where(on_other, limits[1], self.gap))  # on both, they add up
+        self.worth = np.where(self.level > self.limit, LOUD, QUIET)
         self.worth[0] = 0.0
         self.worth = np.append(self.worth, 0.0)  # for lines outside the spectrum
 
