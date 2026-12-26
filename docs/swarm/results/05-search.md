@@ -1,6 +1,6 @@
 # 05 Search
 
-**Where this stopped:** finished. The code was reviewed, fixed and frozen at `4e5542e`, and seeds 5100 to 5999 were read once from a copy of that commit. Nothing was changed because of them, and they can't be held out again. All 674 fast tests pass. What's left is for others: the lines for shared files at the end, `weigh` (job 06), and gears that can't be heard (job 04).
+**Where this stopped:** finished. The code was reviewed, fixed and frozen at `4e5542e`, and seeds 5100 to 5224 were read once from a copy of that commit. Nothing was changed because of them, and they can't be held out again. Seeds 5225 to 5999 are still unread. All 674 fast tests pass. What's left is for others: the lines for shared files at the end, `weigh` (job 06), and gears that can't be heard (job 04).
 
 ## Held-out result
 
