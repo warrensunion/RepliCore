@@ -9,9 +9,9 @@ import pytest
 from innards.evidence import AngleTrack, Evidence, OrderSpectrum
 from innards.media import ClipError
 from innards.mechanism import Clutch, Mechanism, Mesh, Planetary, Shaft
-from innards.search import candidates
+from innards.search import candidates, find
 from innards.search.layouts import LISTS, Look
-from innards.search.prior import KINDS, LAYOUTS, SEATS, Space, allowed_share, axis_odds, pairs
+from innards.search.prior import KINDS, LAYOUTS, SEATS, WAY, Space, allowed_share, axis_odds, pairs
 from innards.search.ratio import ratio_odds
 from innards.search.sound import Tones
 from innards.simple.generate import one_mesh, two_mesh
@@ -303,6 +303,19 @@ def test_three_pairs_survive_a_muted_tone_and_five_false_ones():
     for mute in range(3):
         found = candidates([seen_and_heard(m, mute=(mute,), extra=(13.3, 27.1, 38.6, 71.9, 88.2), seed=mute)])
         assert drivetrain(m) in trains(found), mute
+
+
+@pytest.mark.parametrize("ratio, honest", [(3.0, 0.05), (1.21, 1.0)])
+def test_what_unheard_trains_of_three_pairs_are_worth_matches_a_count_by_hand(ratio, honest):
+    """Many land on exactly 3, so their ratios mustn't be smeared out."""
+    space, odds = Space(8, 12), ratio_odds([turning(ratio, honest=honest * DEG)])
+    every = [(a / b, WAY[kind], t[a, b]) for kind, t in pairs(space).items() if kind != "idler" for a, b in zip(*np.nonzero(t))]
+    r, way, chance = np.array(every).T
+    chance = chance / chance.sum()
+    three = np.multiply.outer(np.multiply.outer(r * way, r * way), r * way)
+    likely = np.multiply.outer(np.multiply.outer(chance, chance), chance)
+    by_hand = LAYOUTS["three pairs"] * float((likely * np.exp(odds(three.ravel()).reshape(three.shape))).sum())
+    assert find._unlisted(space, 1, odds).lost == pytest.approx(by_hand, rel=0.1)
 
 
 def test_without_sound_it_says_that_much_is_left_out():

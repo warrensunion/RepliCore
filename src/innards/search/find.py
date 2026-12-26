@@ -76,7 +76,7 @@ def _list(name: str, space: Space, evidence: list[Evidence], odds: RatioOdds, be
         heard += [s for s in e.spectra if s.reference in certain]
     tones = Tones(heard, abs(best))
     if name == "three pairs" and not heard:
-        return _unlisted(space, way, abs(best))
+        return _unlisted(space, way, odds)
     crank = next(e.track("crank") for e in evidence if e.clip in fits)
     turned = int(np.sign(crank.angle[-1] - crank.angle[0]))
     found = LISTS[name](Look(space, low, high, way, tones, odds, behind or odds, shared, way * turned))
@@ -85,22 +85,28 @@ def _list(name: str, space: Space, evidence: list[Evidence], odds: RatioOdds, be
     return found
 
 
-def _unlisted(space: Space, way: int, ratio: float) -> Rows:
+def _unlisted(space: Space, way: int, odds: RatioOdds) -> Rows:
     """Trains of three pairs when nothing was heard: none is listed, and this is what they are worth together. The log of
-    a train's ratio is the sum of three, so its histogram is that of one pair, folded with itself twice."""
+    a train's ratio is the sum of three, so its histogram is that of one pair, folded with itself twice. The bars have to
+    be finer than the ratio is known, because a good share of the trains land on exactly 3, say."""
     table = _tables(space).copy()
     table[NAMES.index("idler")] = 0
     a, b = np.nonzero(table.sum(axis=0))
-    step, reach = 0.02, 5.0
-    edges = np.arange(-reach, reach + step, step)
-    count = lambda w: np.histogram(np.log(a / b), edges, weights=table[WAYS == w].sum(axis=0)[a, b] / table.sum())[0]
-    one = {w: count(w) for w in (1, -1)}
-    fold = lambda p, q: {w: sum(np.convolve(p[v], q[w * v]) for v in (1, -1)) for w in (1, -1)}
-    three = fold(fold(one, one), one)[way]
-    centre = 3 * (edges[0] + step / 2) + step * np.arange(len(three))
-    chance = LAYOUTS["three pairs"] * np.interp(np.log(ratio), centre, three) / step / ratio  # per unit of ratio
+    step = max(odds.sigma / abs(odds.best) / 4, 2e-5)
+    reach = float(np.abs(np.log(a / b)).max()) + step
+    bars = int(2 * reach / step) + 2
+    size = 2 ** int(np.ceil(np.log2(3 * bars)))
+    place = (np.log(a / b) + reach) / step
+    left = place.astype(int)
+    part = place - left  # shared between two bars, so that every ratio stays exactly where it is
+    count = lambda p: np.bincount(left, p * (1 - part), size) + np.bincount(left + 1, p * part, size)
+    one = {w: np.fft.rfft(count(table[WAYS == w].sum(axis=0)[a, b] / table.sum())) for w in (1, -1)}
+    three = np.fft.irfft(one[way] ** 3 + 3 * one[way] * one[-way] ** 2, size)
+    ratio = way * np.exp(np.arange(3 * bars) * step - 3 * reach)
+    near = (ratio > odds.best - 0.1 * abs(odds.best)) & (ratio < odds.best + 0.1 * abs(odds.best))
+    chance = LAYOUTS["three pairs"] * float((three[: 3 * bars][near].clip(0) * np.exp(odds(ratio[near]))).sum())
     none = np.empty(0)
-    return Rows("three pairs", none, none, none, lambda n: None, float(chance))
+    return Rows("three pairs", none, none, none, lambda n: None, chance)
 
 
 def _choose(rows: list[Rows], odds: RatioOdds, clips: int) -> Found:
