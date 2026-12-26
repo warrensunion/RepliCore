@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..evidence import Evidence, OrderSpectrum
+from ..evidence import OrderSpectrum
 
 LINES = 12  # overtones looked at. Higher ones drown
 HEARD, CHANCE = 0.6, 0.05  # how often a line stands out when a gear makes it, and when none does
 LOUD, QUIET = 0.5 * np.log(HEARD / CHANCE), 0.5 * np.log((1 - HEARD) / (1 - CHANCE))  # halved, as lines rise and fall together
 LOST = -3.0  # a tone that can't be heard costs no more than this
+FOUND = 8.0  # and one that's heard earns no more. Something else may make a tone, and it could sit in some 3,000 places
 MOST = 80
 
 
@@ -21,10 +22,10 @@ class Tones:
     """Scores in nats. `crank[a]` is for a teeth on the crank, `output[d]` for d on the output, `both[a, d]` for the two
     together, and `at` for a tone at any number of cycles per turn of the crank."""
 
-    def __init__(self, evidence: list[Evidence], ratio: float):
+    def __init__(self, spectra: list[OrderSpectrum], ratio: float):
         """ratio: turns of the output per turn of the crank, without its sign."""
         self.ratio = ratio
-        self.curves = [_Curve(s, ratio) for e in evidence for s in e.spectra]
+        self.curves = [_Curve(s, ratio) for s in spectra]
         k, teeth = np.arange(1, LINES + 1), np.arange(MOST + 1)
         self.by_crank = self._lines(teeth[:, None] * k, "crank")
         self.by_output = self._lines(teeth[:, None] * k * ratio, "output")
@@ -62,7 +63,7 @@ class Tones:
 
 
 def _tone(lines: np.ndarray) -> np.ndarray:
-    return np.maximum(lines.sum(axis=-1), LOST)
+    return np.clip(lines.sum(axis=-1), LOST, FOUND)
 
 
 def _on(order: np.ndarray, tone: np.ndarray, width: float) -> np.ndarray:
@@ -90,7 +91,8 @@ class _Curve:
         self.gap = np.quantile(self.level[gaps], 1 - CHANCE) if gaps.any() else np.inf
         limits = [self._typical(x) for x in (self.own, self.other)]
         self.limit = np.where(on_own, limits[0], np.where(on_other, limits[1], self.gap))
-        self.limit = np.maximum(self.limit, self.gap)
+        self.worth = np.where(self.level > np.maximum(self.limit, self.gap), LOUD, QUIET)
+        self.worth = np.append(self.worth, 0.0)  # for lines outside the spectrum
 
     @staticmethod
     def _whole(orders: np.ndarray, speed: float, width: float) -> np.ndarray:
@@ -107,7 +109,5 @@ class _Curve:
         return float(middle + 2.6 * (middle - low))
 
     def lines(self, order: np.ndarray) -> np.ndarray:
-        order = order * self.scale
-        cell = np.minimum(np.round(order / self.step).astype(int), len(self.level) - 1)
-        worth = np.where(self.level[cell] > self.limit[cell], LOUD, QUIET)
-        return np.where((order <= self.top) & (order > 0), worth, 0.0)
+        cell = np.rint(order * (self.scale / self.step)).astype(np.int32)
+        return self.worth[np.where((cell > 0) & (cell < len(self.level)), cell, len(self.level))]

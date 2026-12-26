@@ -9,7 +9,7 @@ Behind a one-way clutch the output runs on as far as it likes, so there the rati
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 
 import numpy as np
@@ -26,16 +26,37 @@ STEADY = "crank_steady", "crank_slow"
 
 
 @dataclass(frozen=True)
-class Fit:
-    """What one clip says about the ratio: a normal curve, with a wider one under it."""
+class Reading:
+    """The ratio, if the clip is read one way. A part with a repeating look can be read as turning at other speeds."""
 
-    clip: str
+    chance: float
     ratio: float
     sigma: float
-    wide: float
+    wide: float  # in case the fit took the wrong line
+    certain: tuple[str, ...]  # parts whose own best reading this uses. Sound against any other would be out of step
 
     def log(self, r: np.ndarray) -> np.ndarray:
-        return np.logaddexp(np.log(1 - LOOSE) + _normal(r, self.ratio, self.sigma), np.log(LOOSE) + _normal(r, self.ratio, self.wide))
+        narrow, wide = (_normal(r, self.ratio, s) for s in (self.sigma, self.wide))
+        return np.log(self.chance) + np.logaddexp(np.log(1 - LOOSE) + narrow, np.log(LOOSE) + wide)
+
+
+@dataclass(frozen=True)
+class Fit:
+    """What one clip says about the ratio."""
+
+    clip: str
+    readings: tuple[Reading, ...]
+
+    @property
+    def ratio(self) -> float:
+        return self.likeliest(None).ratio
+
+    def likeliest(self, ratio: float | None) -> Reading:
+        """The likeliest reading, given the ratio if that's known."""
+        return max(self.readings, key=lambda x: float(x.log(x.ratio if ratio is None else ratio)))
+
+    def log(self, r: np.ndarray) -> np.ndarray:
+        return np.logaddexp.reduce([x.log(r) for x in self.readings])
 
 
 @dataclass(frozen=True)
@@ -51,12 +72,17 @@ class RatioOdds:
         out = sum(f.log(np.asarray(ratio, float)) for f in self.fits) - self.total
         return out if np.ndim(ratio) else float(out)
 
-    def within(self, nats: float) -> tuple[float, float]:
-        """The lowest and highest ratio that lie within so many nats of the best."""
-        reach = np.sqrt(2 * nats)
-        r = _grid(self.fits, reach)
-        r = r[self(r) > self(self.best) - nats]
-        return float(r.min()), float(r.max())
+    def windows(self, nats: float) -> list[tuple[float, float, float]]:
+        """Every stretch of ratios within so many nats of the best: its lowest, its likeliest and its highest."""
+        r = _grid(self.fits)
+        logs = self(r)
+        near = np.r_[False, logs > logs.max() - nats, False]
+        starts, stops = np.flatnonzero(near[1:] & ~near[:-1]), np.flatnonzero(near[:-1] & ~near[1:])
+        out = []
+        for i, j in zip(starts, stops):
+            low, high = r[max(i - 1, 0)], r[min(j, len(r) - 1)]
+            out.append((float(low), float(r[i + logs[i:j].argmax()]), float(high)))
+        return sorted(out, key=lambda w: -self(w[1]))
 
 
 def ratio_odds(evidence: list[Evidence], clutch: bool = False) -> RatioOdds:
@@ -66,33 +92,52 @@ def ratio_odds(evidence: list[Evidence], clutch: bool = False) -> RatioOdds:
             "None of these clips shows the crank turning one way at a steady speed, and at least one has to. Film one, and "
             'put "action": "crank_steady" in its clip.json.'
         )
-    fits = tuple(measure(e.clip, e.track("crank"), e.track("output"), clutch) for e in clips)
+    followed = [e for e in clips if {"crank", "output"} <= {t.part for t in e.tracks}]
+    if not followed:
+        raise ClipError("innards couldn't follow both the crank and the output in any clip, so it can't tell the gear ratio.")
+    fits = tuple(Fit(e.clip, _readings(e.track("crank"), e.track("output"), clutch)) for e in followed)
     _agree(fits)
     r = _grid(fits)
     logs = sum(f.log(r) for f in fits)
     top = logs.max()
     share = np.exp(logs - top)
-    area = np.trapezoid(share, r)
     near = share * np.gradient(r)
     best = float(r[logs.argmax()])
-    core = logs > top - 4.5
+    core = (logs > top - 4.5) & (abs(r - best) < 8 * max(f.likeliest(best).sigma for f in fits))
     sigma = np.sqrt((near[core] * (r[core] - best) ** 2).sum() / near[core].sum())
-    return RatioOdds(fits, best, float(sigma), float(top + np.log(area)))
+    return RatioOdds(fits, best, float(sigma), float(top + np.log(np.trapezoid(share, r))))
 
 
-def measure(clip: str, crank: AngleTrack, output: AngleTrack, clutch: bool = False) -> Fit:
+def _readings(crank: AngleTrack, output: AngleTrack, clutch: bool) -> tuple[Reading, ...]:
+    out = []
+    for i, (more, p) in enumerate(crank.aliases):
+        for j, (extra, q) in enumerate(output.aliases):
+            if p * q < 1e-4:
+                continue
+            x, y = (replace(t, angle=t.angle + 2 * np.pi * e * t.t) for t, e in ((crank, more), (output, extra)))
+            if x.turns < 0.2:
+                continue
+            certain = tuple(name for name, e in (("crank", more), ("output", extra)) if e == 0)
+            out.append(Reading(p * q, *measure(x, y, clutch), certain))
+    if not out:
+        raise ClipError("The crank hardly turns in this clip. Film it going round at least ten times.")
+    return tuple(out)
+
+
+def measure(crank: AngleTrack, output: AngleTrack, clutch: bool = False) -> tuple[float, float, float]:
+    """The ratio in one clip, its standard error, and a wider one for when the fit took the wrong line."""
     x, y = crank.at(output.t), output.angle
     plain = float(np.polyfit(x, y, 1)[0])
     turn = np.ptp(x)
     wobble = np.hypot(np.hypot(output.drift, np.median(output.sigma)), plain * np.hypot(crank.drift, np.median(crank.sigma)))
     whole = wobble if output.end_to_end is None or crank.end_to_end is None else np.hypot(output.end_to_end, plain * crank.end_to_end)
-    if clutch:
+    if clutch and abs(plain) * turn > 5 * wobble:
         noise = np.hypot(np.median(output.sigma), plain * np.median(crank.sigma))
         slope, sigma = _slowest(x, y, plain, float(noise), float(np.hypot(output.drift, plain * crank.drift)))
     else:
         slope, spread = _outermost(x, y, plain, float(wobble))
         sigma = np.hypot(whole * spread, UNSEEN * wobble) / turn
-    return Fit(clip, slope, float(sigma), float(max(3 * sigma, 1.1 * MOST_PLAY / turn)))
+    return slope, float(sigma), float(max(3 * sigma, 1.1 * MOST_PLAY / turn))
 
 
 def _outermost(x: np.ndarray, y: np.ndarray, plain: float, wobble: float) -> tuple[float, float]:
@@ -161,7 +206,8 @@ def _agree(fits: tuple[Fit, ...]) -> None:
     worst, pair = APART, None
     for a, b in combinations(fits, 2):
         r = _grid((a, b))
-        apart = a.log(a.ratio) + b.log(b.ratio) - (a.log(r) + b.log(r)).max()
+        of_a, of_b = a.log(r), b.log(r)
+        apart = of_a.max() + of_b.max() - (of_a + of_b).max()
         if apart > worst:
             worst, pair = apart, (a, b)
     if pair:
@@ -175,7 +221,7 @@ def _agree(fits: tuple[Fit, ...]) -> None:
 
 def _grid(fits: tuple[Fit, ...], reach: float = 8.0) -> np.ndarray:
     steps = np.linspace(-reach, reach, 81)
-    return np.unique(np.concatenate([f.ratio + s * steps for f in fits for s in (f.sigma, f.wide)]))
+    return np.unique(np.concatenate([x.ratio + s * steps for f in fits for x in f.readings for s in (x.sigma, x.wide)]))
 
 
 def _normal(r, mean: float, sigma: float):

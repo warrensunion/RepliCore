@@ -1,0 +1,136 @@
+"""The list of machines that could explain the clips."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+import numpy as np
+
+from ..evidence import Evidence
+from ..media import ClipError
+from ..posterior import Candidate
+from .layouts import LISTS, NAMES, WAYS, Look, Rows, _tables
+from .prior import LAYOUTS, Space, axis_odds
+from .ratio import LOOSE, RatioOdds, ratio_odds
+from .sound import Tones
+
+MESHES = "pair", "two pairs", "three pairs"  # all that a twin can be built of until job 08 is done
+NEAR = 14.0  # ratios this many nats below the best are still looked at
+SHARP = 5.0  # and this many for three pairs, because there are too many to look further
+LEFT = 1e-3  # stop listing when what's left is worth less than this
+MOST = 20_000
+EACH = 300  # the best of every layout are listed however unlikely it is, because the sound is judged better later on
+
+
+class Found(list):
+    """A list of candidates. `left_out` is the share of the odds that machines not on the list have, as far as this
+    search can tell, and `warnings` says why when that's a lot."""
+
+    def __init__(self, items: Iterable[Candidate] = (), left_out: float = 0.0, warnings: tuple[str, ...] = ()):
+        super().__init__(items)
+        self.left_out, self.warnings = left_out, warnings
+
+
+def candidates(evidence: list[Evidence], layouts: Iterable[str] = MESHES, space: Space = Space()) -> Found:
+    layouts = tuple(layouts)
+    odds = ratio_odds(evidence)
+    if abs(odds.best) < 5 * odds.sigma:
+        raise ClipError(
+            "The crank turns but the output stands still. Try turning the crank the other way, in case there's a one-way "
+            "clutch inside, and check that clip.json marks the part that really turns."
+        )
+    behind = ratio_odds(evidence, clutch=True) if any("clutch" in name for name in layouts) else None
+    shared = _one_axis(evidence)
+    factor = axis_odds(space, shared)
+    rows: list[Rows] = []
+    for name in (n for n in layouts if factor[n]):
+        for low, best, high in (behind if "clutch" in name else odds).windows(SHARP if name == "three pairs" else NEAR):
+            if low * high > 0:
+                found = _list(name, space, evidence, odds, behind, shared, low, best, high)
+                found.prior, found.lost = found.prior + np.log(factor[name]), found.lost * factor[name]
+                rows.append(found)
+    rows = [r for r in rows if len(r.prior) or r.lost]
+    if not sum(len(r.prior) for r in rows):
+        return Found(left_out=1.0 if rows else 0.0)
+    return _choose(rows, odds, len(evidence))
+
+
+def _one_axis(evidence: list[Evidence]) -> bool | None:
+    """Whether the crank and the output are seen turning about the same spot. Two shafts beside each other can't be this
+    close, because the parts on them would touch."""
+    for e in evidence:
+        seen = {t.part: t for t in e.tracks if t.centre and t.radius}
+        if {"crank", "output"} <= seen.keys():
+            crank, output = seen["crank"], seen["output"]
+            return bool(np.hypot(*np.subtract(crank.centre, output.centre)) < 0.3 * max(crank.radius, output.radius))
+    return None
+
+
+def _list(name: str, space: Space, evidence: list[Evidence], odds: RatioOdds, behind: RatioOdds | None, shared: bool | None, low: float, best: float, high: float) -> Rows:
+    way, (low, high) = int(np.sign(best)), sorted((abs(low), abs(high)))
+    fits = {f.clip: f for f in (behind if "clutch" in name else odds).fits}
+    heard = []
+    for e in evidence:
+        certain = fits[e.clip].likeliest(best).certain if e.clip in fits else ("crank", "output")
+        heard += [s for s in e.spectra if s.reference in certain]
+    tones = Tones(heard, abs(best))
+    if name == "three pairs" and not heard:
+        return _unlisted(space, way, abs(best))
+    crank = next(e.track("crank") for e in evidence if e.clip in fits)
+    turned = int(np.sign(crank.angle[-1] - crank.angle[0]))
+    found = LISTS[name](Look(space, low, high, way, tones, odds, behind or odds, shared, way * turned))
+    if name == "three pairs" and len(found.prior):
+        found.lost += float(np.exp(found.score).sum()) * LOOSE / (1 - LOOSE)  # those too far off to be looked at
+    return found
+
+
+def _unlisted(space: Space, way: int, ratio: float) -> Rows:
+    """Trains of three pairs when nothing was heard: none is listed, and this is what they are worth together. The log of
+    a train's ratio is the sum of three, so its histogram is that of one pair, folded with itself twice."""
+    table = _tables(space).copy()
+    table[NAMES.index("idler")] = 0
+    a, b = np.nonzero(table.sum(axis=0))
+    step, reach = 0.02, 5.0
+    edges = np.arange(-reach, reach + step, step)
+    count = lambda w: np.histogram(np.log(a / b), edges, weights=table[WAYS == w].sum(axis=0)[a, b] / table.sum())[0]
+    one = {w: count(w) for w in (1, -1)}
+    fold = lambda p, q: {w: sum(np.convolve(p[v], q[w * v]) for v in (1, -1)) for w in (1, -1)}
+    three = fold(fold(one, one), one)[way]
+    centre = 3 * (edges[0] + step / 2) + step * np.arange(len(three))
+    chance = LAYOUTS["three pairs"] * np.interp(np.log(ratio), centre, three) / step / ratio  # per unit of ratio
+    none = np.empty(0)
+    return Rows("three pairs", none, none, none, lambda n: None, float(chance))
+
+
+def _choose(rows: list[Rows], odds: RatioOdds, clips: int) -> Found:
+    score = np.concatenate([r.score for r in rows])
+    owner = np.repeat(np.arange(len(rows)), [len(r.prior) for r in rows])
+    inside = np.concatenate([np.arange(len(r.prior)) for r in rows])
+    top = score.max()
+    share = np.exp(score - top)
+    lost = np.array([r.lost for r in rows]) * np.exp(-top)
+    total = share.sum() + lost.sum()
+    order = np.argsort(-score, kind="stable")
+    left = 1 - (np.cumsum(share[order]) + lost.sum()) / total
+    enough = int(np.searchsorted(-left, -LEFT)) + 1
+    keep = np.zeros(len(score), bool)
+    keep[order[: min(enough, MOST)]] = True
+    for k in range(len(rows)):
+        keep[order[owner[order] == k][:EACH]] = True
+    left_out = float(1 - share[keep].sum() / total)
+    if left_out > 0.5:
+        or_else = ", or leave out a clip that doesn't match the others" if clips > 1 else ""
+        raise ClipError(
+            f"The clips only show that the output turns {abs(odds.best):.3g} times per turn of the crank, give or take "
+            f"{odds.sigma:.2g}. Too many gear trains fit that. Film more turns of the crank, at least ten{or_else}."
+        )
+    warnings = ()
+    if left_out > 0.01:
+        most = rows[int(np.bincount(np.r_[owner[~keep], np.arange(len(rows))], np.r_[share[~keep], lost]).argmax())].layout
+        warnings = (f"{left_out:.0%} of the odds are on machines that aren't listed, most of them with the layout '{most}'.",)
+    listed = [i for i in order.tolist() if keep[i]]
+    items = (
+        Candidate(rows[k].make(n), float(rows[k].prior[n]), float(rows[k].fit[n]))
+        for k, n in ((owner[i], inside[i]) for i in listed)
+    )
+    return Found(items, left_out, warnings)

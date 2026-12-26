@@ -31,6 +31,8 @@ SEATS = [("ring", "carrier", "sun"), ("carrier", "ring", "sun"), ("sun", "ring",
 SMOOTH = {"belt": 0.4, "crossed belt": 0.2, "friction": 0.4}
 STARTS = 4  # threads on a worm
 ROUND = 0.3  # share of pairs whose ratio is made of numbers up to 5
+ONE_AXIS = {"planetary": 1.0, "planetary, clutch": 1.0, "two pairs": 0.15, "three pairs": 0.1, "belt, pair": 0.1, "pair, belt": 0.1, "linkage": 0.05}  # chance that the crank and the output turn about the same line. The other layouts can't
+SAME_SIZE = 0.8  # chance that both pairs of such a train have teeth of one size
 RING_ROOM = 8  # closer than this and the teeth of a gear inside a ring foul each other
 
 
@@ -93,3 +95,38 @@ def allowed_share(space: Space, count: int) -> float:
         total = outside.sum() + rest.sum()
         outside, rest = (total - outside) @ meet, total * other.sum(axis=0)
     return float(outside.sum() + rest.sum())
+
+
+def axis_odds(space: Space, shared: bool | None) -> dict[str, float]:
+    """What seeing the crank and the output on one axis, or not, does to the chance of each layout. None is not knowing."""
+    if shared is None:
+        return dict.fromkeys(LAYOUTS, 1.0)
+    fits = {name: ONE_AXIS.get(name, 0.0) if shared else 1 - ONE_AXIS.get(name, 0.0) for name in LAYOUTS}
+    whole = sum(LAYOUTS[name] * p for name, p in fits.items())
+    return {name: p / whole for name, p in fits.items()}
+
+
+def across(kind: str, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """How far apart a pair's shafts are, in halves of a tooth size. -1 when its teeth don't say."""
+    if kind in ("external", "internal"):
+        return a + b if kind == "external" else abs(a - b)
+    return np.full(np.shape(a), -1)
+
+
+@lru_cache
+def level_share(space: Space) -> float:
+    """Chance that two pairs in a row are equally far across, among trains whose teeth could say so."""
+    table = pairs(space)
+    a, b = np.indices((space.most + 1, space.most + 1))
+    far = {k: across(k, a, b) for k in ("external", "internal")}
+    equal = every = 0.0
+    for first in far:
+        for second in far:
+            for gear in range(space.least, space.most + 1):  # the hidden shaft's first gear, because equal ones are an idler
+                p, q = table[first][:, gear], table[second].copy()
+                if first == second == "external":
+                    q[gear] = 0
+                sums = np.bincount(far[second].ravel(), q.ravel(), minlength=2 * space.most + 1)
+                every += p.sum() * q.sum()
+                equal += p @ sums[far[first][:, gear]]
+    return float(equal / every)

@@ -7,8 +7,10 @@ import pytest
 
 from innards.evidence import AngleTrack, Evidence, OrderSpectrum
 from innards.media import ClipError
+from innards.mechanism import Clutch, Mechanism, Mesh, Planetary, Shaft
+from innards.search import candidates
 from innards.search.layouts import LISTS, Look
-from innards.search.prior import KINDS, LAYOUTS, Space, allowed_share, pairs
+from innards.search.prior import KINDS, LAYOUTS, SEATS, Space, allowed_share, axis_odds, pairs
 from innards.search.ratio import ratio_odds
 from innards.search.sound import Tones
 from innards.simple.generate import one_mesh, two_mesh
@@ -157,32 +159,32 @@ def seen_and_heard(m, turns=12.0, **sound):
 
 
 def test_a_gear_that_is_there_scores_above_every_other():
-    tones = Tones([seen_and_heard(one_mesh(45, 16))], 45 / 16)
+    tones = Tones(seen_and_heard(one_mesh(45, 16)).spectra, 45 / 16)
     assert tones.crank.argmax() == 45 and tones.output.argmax() == 16
-    assert tones.crank[45] > 8 and np.sort(tones.crank)[-2] < 0.6 * tones.crank[45]
+    assert tones.crank[45] > 7 and np.sort(tones.crank)[-2] < 0.8 * tones.crank[45]
     assert tones.at(np.array([45.0]))[0] == pytest.approx(tones.crank[45], abs=2)
 
 
 def test_a_tone_nobody_hears_costs_three_at_most():
-    tones = Tones([seen_and_heard(two_mesh(45, 16, 31, 23), mute=(0,))] * 2, 45 * 31 / 16 / 23)
-    assert -3 <= tones.crank.min() and tones.crank[45] < 3 and tones.output[23] > 8
+    tones = Tones(seen_and_heard(two_mesh(45, 16, 31, 23), mute=(0,)).spectra * 2, 45 * 31 / 16 / 23)
+    assert -3 <= tones.crank.min() and tones.crank[45] < 3 and tones.output[23] > 7
 
 
 def test_lines_that_two_gears_share_count_once():
     """45:15 alone makes every line that 45:30 and then 30:15 would make."""
-    tones = Tones([seen_and_heard(one_mesh(45, 15))], 3.0)
+    tones = Tones(seen_and_heard(one_mesh(45, 15)).spectra, 3.0)
     assert tones.both[45, 15] == pytest.approx(tones.crank[45], abs=0.01)
     assert tones.both[45, 30] < tones.crank[45] + 1  # every line of the second is the first's second, fourth, sixth...
 
 
 def test_without_sound_every_tone_is_as_good():
-    tones = Tones([turning(-3.0)], 3.0)
+    tones = Tones([], 3.0)
     assert not tones.crank.any() and not tones.both.any() and not tones.at(np.array([20.5])).any()
 
 
 def nothing_seen(space, way):
     flat = lambda r: np.zeros(np.shape(r))
-    return Look(space, 0.0, np.inf, way, Tones([], 1.0), flat, flat, cut=np.inf, most=10**9)
+    return Look(space, 0.0, np.inf, way, Tones([], 1.0), flat, flat, cut=np.inf, most=10**9, starts=10**9)
 
 
 def everything(space, layout):
@@ -245,3 +247,131 @@ def test_an_output_that_runs_on_keeps_the_true_ratio_behind_a_clutch(gain):
         clip = turning(2.5, 12, runs_on=gain * DEG, seed=seed)
         odds = ratio_odds([clip], clutch=True)
         assert odds(2.5) > odds(odds.best) - 4.5
+
+
+def drivetrain(m):
+    """What tells two gear trains apart: kinds, tooth counts and order, without what stands for any size of idler."""
+    parts, out, skip = list(m.couplings), [], False
+    for x, y in zip(parts, [*parts[1:], None]):
+        if skip:
+            skip = False
+        elif isinstance(x, Mesh) and isinstance(y, Mesh) and x.kind == y.kind == "external" and x.teeth_b == y.teeth_a:
+            out.append(("idler", x.teeth_a, y.teeth_b))
+            skip = True
+        else:
+            out.append((x.kind, x.teeth_a, x.teeth_b) if isinstance(x, Mesh) else (x.teeth_sun, x.teeth_ring, x.sun, x.carrier) if isinstance(x, Planetary) else type(x).__name__)
+    return tuple(out)
+
+
+def trains(found):
+    return {drivetrain(c.mechanism): c for c in found}
+
+
+def test_the_seven_sizes_of_a_hidden_shaft_are_all_listed():
+    found = candidates([seen_and_heard(two_mesh(48, 16, 36, 12))])
+    listed = {k for k in trains(found) if len(k) == 2 and k[0][:2] == ("external", 48) and k[1][0::2] == ("external", 12)}
+    assert listed >= {(("external", 48, 4 * k), ("external", 9 * k, 12)) for k in range(2, 9)}
+    assert found.left_out < 0.01 and not found.warnings
+
+
+@pytest.mark.parametrize("m", [one_mesh(45, 15), one_mesh(17, 41), one_mesh(24, 24), two_mesh(45, 16, 31, 23), two_mesh(24, 36, 11, 12)])
+@pytest.mark.parametrize("play", [0, 10, 26])
+def test_the_true_gears_are_listed_with_play(m, play):
+    e = seen_and_heard(m)
+    e = replace(e, tracks=turning(m.speeds()["output"], 12, play * DEG, "every turn").tracks)
+    assert drivetrain(m) in trains(candidates([e]))
+
+
+def test_three_pairs_survive_a_muted_tone_and_five_false_ones():
+    names = ["crank", "s1", "s2", "output"]
+    teeth = [(45, 16), (31, 23), (20, 53)]
+    m = Mechanism(tuple(Shaft(n, n in ("crank", "output")) for n in names), tuple(Mesh(a, b, *t) for a, b, t in zip(names, names[1:], teeth)))
+    assert drivetrain(m) in trains(candidates([seen_and_heard(m)]))
+    for mute in range(3):
+        found = candidates([seen_and_heard(m, mute=(mute,), extra=(13.3, 27.1, 38.6, 71.9, 88.2), seed=mute)])
+        assert drivetrain(m) in trains(found), mute
+
+
+def test_without_sound_it_says_that_much_is_left_out():
+    found = candidates([turning(3.0)])
+    assert found.left_out > 0.01 and "aren't listed" in " ".join(found.warnings)
+
+
+@pytest.mark.parametrize("seat", range(6))
+def test_every_seat_of_a_planetary_set_is_found(seat):
+    turned, fixed, driven = SEATS[seat]
+    m = Mechanism((Shaft("crank", True), Shaft("output", True)), (Planetary(**{turned: "crank", fixed: "ground", driven: "output"}, teeth_sun=18, teeth_ring=54),))
+    assert drivetrain(m) in trains(candidates([seen_and_heard(m)], layouts=LISTS))
+
+
+def test_a_belt_beside_a_gear_is_found():
+    m = Mechanism((Shaft("crank", True), Shaft("output", True), Shaft("s1", False)), (Mesh("crank", "s1", 45, 16), Mesh("s1", "output", 31.7, 20, "belt")))
+    found = candidates([seen_and_heard(m)], layouts=LISTS)
+    hit = [c.mechanism for c in found if [getattr(x, "kind", "") for x in c.mechanism.couplings] == ["external", "belt"] and c.mechanism.couplings[0].teeth_a == 45]
+    assert any(x.couplings[0].teeth_b == 16 and x.speeds()["output"] == pytest.approx(m.speeds()["output"], rel=1e-3) for x in hit)
+
+
+def test_only_meshes_are_listed_unless_more_is_asked_for():
+    assert all(isinstance(c, Mesh) and c.kind not in ("belt", "friction") for x in candidates([seen_and_heard(one_mesh(45, 15))]) for c in x.mechanism.couplings)
+
+
+def test_a_clutch_that_runs_on_keeps_the_true_gears():
+    m = Mechanism((Shaft("crank", True), Shaft("output", True), Shaft("s1", False)), (Mesh("crank", "s1", 50, 20, "chain"), Clutch("s1", "output", 1)))
+    e = replace(seen_and_heard(m), tracks=turning(2.5, 12, runs_on=8 * DEG).tracks)
+    assert drivetrain(m) in trains(candidates([e], layouts=LISTS))
+
+
+def test_another_reading_of_the_picture_is_searched_too():
+    """The output is really turning one turn a second slower than the likelier reading says."""
+    m = one_mesh(45, 15)
+    e = seen_and_heard(m)
+    crank, output = e.tracks
+    shifted = replace(output, angle=output.angle + 2 * np.pi * output.t, aliases=((0.0, 0.99), (-1.0, 0.01)))
+    assert drivetrain(m) in trains(candidates([replace(e, tracks=(crank, shifted))]))
+
+
+def test_an_output_that_stands_still_says_what_to_try():
+    e = turning(-3.0)
+    still = replace(e.track("output"), angle=np.random.default_rng(0).normal(0, 1e-3, len(e.track("output").t)))
+    with pytest.raises(ClipError, match="other way"):
+        candidates([replace(e, tracks=(e.track("crank"), still))])
+
+
+def test_too_few_turns_say_to_film_more():
+    with pytest.raises(ClipError, match="more turns"):
+        candidates([turning(2.37, 0.6, honest=3 * DEG, noise=DEG)])
+
+
+def placed(e, apart):
+    """The same evidence, with the crank and the output seen so many pixels apart."""
+    crank, output = e.tracks
+    return replace(e, tracks=(replace(crank, centre=(100.0, 100.0), radius=60.0), replace(output, centre=(100.0 + apart, 100.0), radius=50.0)))
+
+
+def test_shafts_on_one_axis_settle_the_size_of_the_hidden_one():
+    """48:16 then 40:24 needs the hidden gears 16k and 40k. Only at one size are both pairs equally far across."""
+    m = two_mesh(48, 16, 40, 24)
+    e = seen_and_heard(m)
+    odds = lambda found: {k: c.log_prior + c.log_tracks for k, c in trains(found).items() if len(k) == 2 and {k[0][0], k[1][0]} == {"external"}}
+    free, tied = odds(candidates([placed(e, 200.0)])), odds(candidates([placed(e, 3.0)]))
+    same = [(("external", 48, 2 * k), ("external", 5 * k, 24)) for k in range(4, 17)]
+    others = [k for k in same if k != drivetrain(m)]
+    assert max(free[k] for k in others) >= free[drivetrain(m)] - 0.01
+    assert tied[drivetrain(m)] > max(tied.get(k, -99) for k in others) + 3
+
+
+@pytest.mark.parametrize("shared", [None, True, False])
+def test_priors_still_add_up_when_the_axes_are_known(shared):
+    space = replace(SMALL, sun=9, ring=30, most=10)
+    factor = axis_odds(space, shared)
+    total = LAYOUTS["linkage"] * factor["linkage"]
+    for layout in LISTED:
+        for way in (1, -1):
+            look = replace(nothing_seen(space, way), shared=shared)
+            total += np.exp(LISTS[layout](look).prior).sum() * factor[layout]
+    assert total == pytest.approx(1)
+
+
+def test_a_planetary_set_alone_needs_one_axis_and_a_single_pair_needs_two():
+    assert axis_odds(Space(), True)["pair"] == 0 and axis_odds(Space(), False)["planetary"] == 0
+    assert set(axis_odds(Space(), None).values()) == {1.0}

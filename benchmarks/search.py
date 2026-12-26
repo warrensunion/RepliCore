@@ -3,7 +3,7 @@
     python benchmarks/search.py motions --seed 0 --count 60      simulate and save motions, which everything else reads
     python benchmarks/search.py sounds --seed 0 --count 60       the same, with their sound made by job 02's code and heard by
                                                                  the real listening stage
-    python benchmarks/search.py play --seed 0 --count 60         how far play and clutches throw off the ratio
+    python benchmarks/search.py score --seed 0 --count 60        is the true machine on the list, and at what cost
 
 Motions are kept in data/search/, in a folder named after the code that made them. Tune on seeds below 1000.
 """
@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -26,7 +27,9 @@ from innards.evidence import AngleTrack, Evidence, OrderSpectrum
 from innards.generator.cases import random_case
 from innards.generator.simulate import simulate, total_play
 from innards.heavy import heavy_job
-from innards.mechanism import Clutch, Mechanism
+from innards.mechanism import GROUND, Clutch, Mechanism, Mesh, Planetary
+from innards.media import ClipError
+from innards.search import LISTS, MESHES, candidates, ratio_odds
 from innards.simple.listen import order_spectrum
 from innards.version import code_of
 
@@ -119,6 +122,110 @@ def hear(job: tuple[int, int, str]) -> Evidence:
     return Evidence(f"{m.seed}-{m.level}", m.action, seen, spectra)
 
 
+def teeth(m: Mechanism, kinds: bool = True, idlers: bool = False) -> tuple:
+    """What makes two machines the same: every tooth count, in order, and the kinds. An idler's size can't be told from
+    outside, so it's left out unless `idlers` asks for it. A belt has a size only up to scale, and no size here."""
+    row, out = list(m.couplings), []
+    while row:
+        c = row.pop(0)
+        if isinstance(c, Planetary):
+            rank = {GROUND: 0, "crank": 1, "output": 99}
+            seat = sorted(("sun", "ring", "carrier"), key=lambda k: rank.get(getattr(c, k), 2))  # fixed, turned, driven
+            out.append(("planetary", c.teeth_sun, c.teeth_ring, c.planets if kinds else 0, *seat))
+        elif isinstance(c, Clutch):
+            out.append(("clutch",))
+        elif c.kind in ("belt", "friction"):
+            out.append((c.kind if kinds else "smooth",))
+        elif row and isinstance(row[0], Mesh) and c.kind == row[0].kind == "external" and c.teeth_b == row[0].teeth_a:
+            second = row.pop(0)
+            out.append(("idler", c.teeth_a, c.teeth_b if idlers else 0, second.teeth_b))
+        else:
+            out.append((c.kind if kinds else np.sign(c.ratio), c.teeth_a, c.teeth_b))
+    return tuple(out)
+
+
+def kind_of(m: Mechanism) -> str:
+    """Which row of the results a machine counts in."""
+    names = [p[0] for p in teeth(m)]
+    if "belt" in names or "friction" in names:
+        return "with a belt"
+    if "clutch" in names:
+        return "with a clutch"
+    if "planetary" in names:
+        return "planetary"
+    if "idler" in names:
+        return "with an idler"
+    return ("one mesh", "two meshes", "three meshes")[len(names) - 1]
+
+
+def without(e: Evidence, m: Mechanism, lost: int) -> Evidence:
+    """The same evidence with one mesh tone gone: its lines are filled with what the places beside them hold."""
+    tones = [o for _, o in m.mesh_orders()]
+    rng, out = np.random.default_rng(lost), []
+    for s in e.spectra:
+        speed = 1.0 if s.reference == "crank" else abs(m.speeds()["output"])
+        level, step = s.level_db.copy(), s.orders[1]
+        on = lambda tone: abs(s.orders - np.round(s.orders * speed / tone).clip(1) * tone / speed) <= 2 * s.resolution
+        gone = on(tones[lost]) & ~np.any([on(t) for i, t in enumerate(tones) if i != lost] or [np.zeros(len(level), bool)], axis=0)
+        level[gone] = level[~gone & (s.orders > 3)][rng.integers(0, (~gone & (s.orders > 3)).sum(), gone.sum())]
+        out.append(OrderSpectrum(s.reference, s.orders, level, s.resolution))
+    return replace(e, spectra=tuple(out))
+
+
+def look_for(job: tuple) -> dict:
+    """Run the search on one case and see where on the list the true machine is. The list is sorted, best first."""
+    seed, level, action, lost = job
+    m, e = motion((seed, level, action)), hear((seed, level, action))
+    row = {"seed": seed, "level": level, "kind": kind_of(m.mechanism), "teeth": teeth(m.mechanism), "lost": lost}
+    if lost is not None:
+        e = without(e, m.mechanism, lost)
+    in_service = row["kind"] in ("one mesh", "two meshes", "three meshes", "with an idler")
+    for name, layouts in (("", LISTS), *([("meshes ", MESHES)] if in_service else [])):
+        start = time.process_time()
+        try:
+            found = candidates([e], layouts)
+        except ClipError as error:
+            row |= {f"{name}cpu": time.process_time() - start, f"{name}length": 0, f"{name}error": str(error)}
+            continue
+        row |= {f"{name}cpu": time.process_time() - start, f"{name}length": len(found), f"{name}left": found.left_out}
+        alike = [(i, c.mechanism) for i, c in enumerate(found) if ends(c.mechanism) == ends(m.mechanism)]
+        for key, how in (("exact", {"idlers": True}), ("listed", {}), ("counts", {"kinds": False})):
+            true = teeth(m.mechanism, **how)
+            row[name + key] = next((i for i, x in alike if teeth(x, **how) == true), None)
+    odds = ratio_odds([e], m.clutch)
+    row["below"] = odds(odds.best) - odds(m.ratio)
+    row["off"] = (odds.best - m.ratio) / odds.sigma
+    return row
+
+
+def ends(m: Mechanism) -> tuple:
+    """Quick to work out, and the same for machines that are."""
+    first, last = m.couplings[0], next(c for c in reversed(m.couplings) if not isinstance(c, Clutch))
+    size = lambda c, k: 0 if getattr(c, "kind", "") in ("belt", "friction") else getattr(c, k, 0) or c.teeth_ring
+    return size(first, "teeth_a"), size(last, "teeth_b")
+
+
+def score(seed: int, count: int, lose: bool) -> None:
+    cases = [(*job, None) for job in jobs(seed, count)]
+    made(hear, seed, count)
+    if lose:
+        cases = [(*job[:3], i) for job in cases for i in range(len(motion(job[:3]).mechanism.mesh_orders()))]
+    with heavy_job(), ProcessPoolExecutor(2) as pool:
+        rows = list(pool.map(look_for, cases, chunksize=4))
+    print(f"{'kind':16s} cases  listed  counts only  idler size too   length median, p95   cpu s median, p95, most   left out")
+    order = "one mesh", "two meshes", "three meshes", "planetary", "with an idler", "with a clutch", "with a belt"
+    for kind in order:
+        some = [r for r in rows if r["kind"] == kind]
+        if some:
+            hit = lambda key: f"{sum(r.get(key) is not None for r in some):3d} {np.mean([r.get(key) is not None for r in some]):4.0%}"
+            of = lambda key, *q: "  ".join(f"{v:7.4g}" for v in np.quantile([r.get(key, 0) for r in some], q))
+            print(f"{kind:16s} {len(some):4d}  {hit('listed')}  {hit('counts')}  {hit('exact')}  {of('length', 0.5, 0.95)}  {of('cpu', 0.5, 0.95, 1)}  {np.mean([r.get('left', 1) for r in some]):.3f}")
+    missed = [r for r in rows if r.get("listed") is None]
+    for r in missed:
+        print("missed", r["seed"], r["level"], r["kind"], r["teeth"], "" if r["lost"] is None else f"tone {r['lost']} lost", f"ratio {r['below']:.1f} nats below", r.get("error", "")[:60])
+    print("all of it synthetic")
+
+
 def jobs(seed: int, count: int) -> list[tuple[int, int, str]]:
     """Every fourth clip is cranked slowly, as in job 01's own mix."""
     return [(s, level, "crank_slow" if s % 4 == 3 else "crank_steady") for level in LEVELS for s in range(seed, seed + count)]
@@ -136,10 +243,13 @@ def made(what, seed: int, count: int) -> list:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=["motions", "sounds"])
+    parser.add_argument("what", choices=["motions", "sounds", "score"])
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--count", type=int, default=60)
+    parser.add_argument("--lose", action="store_true", help="score: with one mesh tone missing, each in turn")
     args = parser.parse_args()
+    if args.what == "score":
+        return score(args.seed, args.count, args.lose)
     what = {"motions": motion, "sounds": hear}[args.what]
     print(len(made(what, args.seed, args.count)), f"{args.what} (synthetic)")
 

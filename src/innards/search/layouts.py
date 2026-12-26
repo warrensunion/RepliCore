@@ -9,18 +9,18 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache, partial
+from itertools import product
 
 import numpy as np
 
 from ..mechanism import GROUND, Clutch, Mechanism, Mesh, Planetary, Shaft
-from .prior import KINDS, LAYOUTS, SEATS, SMOOTH, STARTS, WAY, Space, allowed_share, pairs
+from .prior import KINDS, LAYOUTS, SAME_SIZE, SEATS, SMOOTH, STARTS, WAY, Space, across, allowed_share, level_share, pairs
 from .sound import Tones
 
 NAMES = tuple(KINDS)
 WAYS = np.array([WAY[k] for k in NAMES])
 TOUCHING = np.isin(NAMES, ("external", "idler"))  # two of these on one shaft with equal gears are a single gear
 IDLER = 24  # its size can't be told from outside, so any will do
-MOST_ROWS = 1_500_000  # trains scored at once, to keep memory small
 FREE = 0.1, 10.0  # speed ratios that a belt or friction wheel may have
 SMOOTH_WAY = {"belt": 1, "crossed belt": -1, "friction": -1}
 
@@ -36,9 +36,11 @@ class Look:
     tones: Tones
     odds: Callable[[np.ndarray], np.ndarray]  # log density of a signed ratio
     clutch_odds: Callable[[np.ndarray], np.ndarray]  # the same behind a one-way clutch
+    shared: bool | None = None  # whether the crank and the output turn about one axis. None when nobody knows
     clutch_way: int = 1  # how the output turns while the crank drives it
     cut: float = 14.0  # a machine this many nats below the best of its layout is forgotten
     most: int = 20_000  # and no layout keeps more than this
+    starts: int = 400_000  # three pairs: how many choices of the outer gears and first hidden shaft are followed up
 
     @property
     def logs(self) -> tuple[float, float]:
@@ -94,7 +96,16 @@ def two_pairs(look: Look) -> Rows:
     j, k, i = np.nonzero(each)
     a, b, c, d = a[i], b[i], c[i], d[i]
     make = lambda n: _build((NAMES[j[n]], a[n], b[n]), (NAMES[k[n]], c[n], d[n]))
-    return Rows("two pairs", share + np.log(each[j, k, i]), fit[i], look.tones.both[a, d], make, lost)
+    prior = share + np.log(each[j, k, i]) + (_level(look, j, k, a, b, c, d) if look.shared else 0.0)
+    return Rows("two pairs", prior, fit[i], look.tones.both[a, d], make, lost)
+
+
+def _level(look: Look, j, k, a, b, c, d) -> np.ndarray:
+    """On one axis, both pairs reach equally far across. With teeth of one size, their sums are then equal."""
+    far = [np.select([kind == NAMES.index(n) for n in ("external", "internal")], [across(n, x, y) for n in ("external", "internal")], -1) for kind, x, y in ((j, a, b), (k, c, d))]
+    say = (far[0] >= 0) & (far[1] >= 0)
+    equal = np.where(far[0] == far[1], SAME_SIZE / level_share(look.space), 0.0) + 1 - SAME_SIZE
+    return np.log(np.where(say, equal, 1.0))
 
 
 def three_pairs(look: Look) -> Rows:
@@ -102,17 +113,17 @@ def three_pairs(look: Look) -> Rows:
     millions that fit the ratio, so it goes by the sound first, and looks up the second hidden shaft only for the best."""
     hidden, ends, gears, (low, high) = _hidden(look.space), _geared(look.space), _drivers(look.space), look.logs
     log, size, start = hidden.families
-    middle = look.tones.at((gears[:, None] / np.exp(log)).ravel()).reshape(len(gears), -1)  # by crank gear, first hidden shaft
+    tone = (gears[:, None] / np.exp(log)).ravel()
+    middle = look.tones.at(tone, np.repeat(gears, len(log))).reshape(len(gears), -1).astype(np.float32)  # by crank gear, first hidden shaft
     on_crank, outer = np.searchsorted(gears, ends.top), look.tones.both[ends.top, ends.bottom]
-    near = np.flatnonzero(outer >= outer.max() - look.cut)
-    if len(near) * len(log) > 8 * MOST_ROWS:
-        near = near[np.argsort(-outer[near], kind="stable")[: 8 * MOST_ROWS // len(log)]]
-    guess = outer[near, None] + middle[on_crank[near]]
-    i, g = np.nonzero(guess >= guess.max() - look.cut)
-    if len(i) > MOST_ROWS:
-        top = np.argpartition(-guess[i, g], MOST_ROWS)[:MOST_ROWS]
+    near = np.argsort(-outer, kind="stable")[: max(1, look.starts * 10 // len(log))]
+    guess = outer[near, None].astype(np.float32) + middle[on_crank[near]]
+    # Lines that the middle tone shares with the last one are still counted twice here, so this cut has to be a loose one.
+    i, g = np.nonzero(guess >= guess.max() - 1.5 * look.cut)
+    if len(i) > look.starts:
+        top = np.argpartition(-guess[i, g], look.starts)[: look.starts]
         i, g = i[top], g[top]
-    guess = guess[i, g]
+    guess = guess[i, g].astype(float)
     looked_at = float((np.exp(guess) * size[g]).sum())
     everything = float((np.exp(outer) * (np.exp(middle) * size).sum(axis=1)[on_crank]).sum())
     aim = ends.log[near[i]] - log[g]
@@ -135,7 +146,8 @@ def three_pairs(look: Look) -> Rows:
     lost = (lost + per_look * (everything - looked_at)) * (listed / known if known else 0.0)
     keep, late = _best(look, prior + fit + sound)
     a, b, c, d, e, f = (v[keep] for v in (a, b, c, d, e, f))
-    make = lambda n: _build(*_likeliest(look, (a[n], b[n]), (c[n], d[n]), (e[n], f[n])))
+    kinds = lru_cache(lambda: _likeliest(look, (a, b), (c, d), (e, f)))  # worked out once, and only if any is wanted
+    make = lambda n: _build(*zip(kinds()[n], (a[n], c[n], e[n]), (b[n], d[n], f[n])))
     return Rows("three pairs", prior[keep], fit[keep], sound[keep], make, max(lost, 0.0) + late)
 
 
@@ -163,15 +175,22 @@ def _sums(space: Space, idlers: bool) -> dict[tuple[bool, int], np.ndarray]:
     return {(t, w): table[used & (TOUCHING == t) & (WAYS == w)].sum(axis=0) / whole for t in (True, False) for w in (1, -1)}
 
 
-def _likeliest(look: Look, *teeth: tuple[int, int]) -> list[tuple[str, int, int]]:
-    """The kinds of pair that these three most likely are."""
-    first, second, third = (np.where(np.array(NAMES) == "idler", 0, _tables(look.space)[:, a, b]) for a, b in teeth)
-    chance = first[:, None, None] * second[None, :, None] * third * (np.multiply.outer(np.multiply.outer(WAYS, WAYS), WAYS) == look.way)
-    if teeth[0][1] == teeth[1][0]:
-        chance[0, 0, :] = 0
-    if teeth[1][1] == teeth[2][0]:
-        chance[:, 0, 0] = 0
-    return [(NAMES[k], *pair) for k, pair in zip(np.unravel_index(chance.argmax(), chance.shape), teeth)]
+def _likeliest(look: Look, *teeth: tuple[np.ndarray, np.ndarray]) -> list[tuple[str, ...]]:
+    """The kinds of pair that each of these trains most likely has."""
+    chance = [_tables(look.space)[:, a, b] for a, b in teeth]
+    meets = teeth[0][1] == teeth[1][0], teeth[1][1] == teeth[2][0]
+    outside = NAMES.index("external")
+    best, which = np.zeros(len(meets[0])), np.zeros(len(meets[0]), int)
+    combos = [k for k in product(range(len(NAMES)), repeat=3) if WAYS[list(k)].prod() == look.way and NAMES.index("idler") not in k]
+    for n, (i, j, k) in enumerate(combos):
+        p = chance[0][i] * chance[1][j] * chance[2][k]
+        for (left, right), meet in zip(((i, j), (j, k)), meets):
+            if left == right == outside:
+                p = np.where(meet, 0.0, p)
+        better = p > best
+        best[better], which[better] = p[better], n
+    names = [tuple(NAMES[i] for i in combo) for combo in combos]
+    return [names[n] for n in which.tolist()]
 
 
 # --- planetary sets -------------------------------------------------------------------------------------------------
@@ -385,19 +404,24 @@ def _build(*parts) -> Mechanism:
             row += [("external", part[1], IDLER), ("external", IDLER, part[2])]
         else:
             row.append(part)
-    names = ["crank", *(f"s{i}" for i in range(1, len(row))), "output"]
-    shafts = tuple(Shaft(n, n in ("crank", "output")) for n in ("crank", "output", *names[1:-1]))
-    return Mechanism(shafts, tuple(_couple(part, a, b) for part, a, b in zip(row, names, names[1:])))
+    shafts, names = _shafts(len(row))
+    return Mechanism(shafts, tuple([_couple(part, a, b) for part, a, b in zip(row, names, names[1:])]))
+
+
+@lru_cache
+def _shafts(couplings: int) -> tuple[tuple[Shaft, ...], list[str]]:
+    names = ["crank", *(f"s{i}" for i in range(1, couplings)), "output"]
+    return tuple(Shaft(n, n in ("crank", "output")) for n in ("crank", "output", *names[1:-1])), names
 
 
 def _couple(part, a: str, b: str):
     if isinstance(part, Clutch):
         return Clutch(a, b, part.direction)
     kind, *sizes = part
+    if len(sizes) == 2:
+        return Mesh(a, b, int(sizes[0]), int(sizes[1]), kind)
     if kind == "planetary":
         sun, ring, count, seat = sizes
         turned, fixed, driven = SEATS[seat]
         return Planetary(**{turned: a, fixed: GROUND, driven: b}, teeth_sun=sun, teeth_ring=ring, planets=count)
-    if kind in SMOOTH:
-        return Mesh(a, b, round(100 * float(sizes[0]), 3), 100.0, "friction" if kind == "friction" else "belt", crossed=kind == "crossed belt")
-    return Mesh(a, b, int(sizes[0]), int(sizes[1]), kind)
+    return Mesh(a, b, round(100 * float(sizes[0]), 3), 100.0, "friction" if kind == "friction" else "belt", crossed=kind == "crossed belt")
