@@ -17,7 +17,7 @@ from .sound import Tones
 MESHES = "pair", "two pairs", "three pairs"  # all that a twin can be built of until job 08 is done
 NEAR = 14.0  # ratios this many nats below the best are still looked at
 SHARP = 5.0  # and this many for three pairs, because there are too many to look further
-LEFT = 1e-3  # stop listing when what's left is worth less than this
+RARE = 5e-6  # machines with less than this share of the odds, for each unit their layout had before, aren't listed
 MOST = 20_000
 WARN = 0.05  # even a clean clip leaves 1 to 3% on trains of three pairs that aren't listed, which is no news to anyone
 EACH = 300  # the best of every layout are listed however unlikely it is, because the sound is judged better later on
@@ -117,13 +117,15 @@ def _choose(rows: list[Rows], odds: RatioOdds, clips: int) -> Found:
     share = np.exp(score - top)
     lost = np.array([r.lost for r in rows]) * np.exp(-top)
     total = share.sum() + lost.sum()
-    order = np.argsort(-score, kind="stable")
-    left = 1 - (np.cumsum(share[order]) + lost.sum()) / total
-    enough = int(np.searchsorted(-left, -LEFT)) + 1
+    before = np.array([LAYOUTS[r.layout] for r in rows])
+    worth = share / total / before[owner]  # so that a rare layout keeps its true machine as often as a common one
+    first = np.argsort(-worth, kind="stable")
+    left = (share.sum() - np.cumsum(share[first])) / total
+    enough = max(int((worth > RARE).sum()), int(np.searchsorted(-left, -WARN)) + 1)
     keep = np.zeros(len(score), bool)
-    keep[order[: min(enough, MOST)]] = True
+    keep[first[: min(enough, MOST)]] = True
     for k in range(len(rows)):
-        keep[order[owner[order] == k][:EACH]] = True
+        keep[first[owner[first] == k][:EACH]] = True
     left_out = float(1 - share[keep].sum() / total)
     if left_out > 0.5:
         or_else = ", or leave out a clip that doesn't match the others" if clips > 1 else ""
@@ -136,7 +138,8 @@ def _choose(rows: list[Rows], odds: RatioOdds, clips: int) -> Found:
     if left_out > WARN or whole > 0.01:
         most = rows[int(np.bincount(np.r_[owner[~keep], np.arange(len(rows))], np.r_[share[~keep], lost]).argmax())].layout
         warnings = (f"{left_out:.0%} of the odds are on machines that aren't listed, most of them with the layout '{most}'.",)
-    listed = [i for i in order.tolist() if keep[i]]
+    listed = np.flatnonzero(keep)
+    listed = listed[np.argsort(-score[listed], kind="stable")].tolist()
     items = (
         Candidate(rows[k].make(n), float(rows[k].prior[n]), float(rows[k].fit[n]))
         for k, n in ((owner[i], inside[i]) for i in listed)

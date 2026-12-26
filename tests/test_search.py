@@ -10,7 +10,7 @@ from innards.evidence import AngleTrack, Evidence, OrderSpectrum
 from innards.media import ClipError
 from innards.mechanism import Clutch, Mechanism, Mesh, Planetary, Shaft
 from innards.search import candidates, find
-from innards.search.layouts import LISTS, Look
+from innards.search.layouts import LISTS, Look, Rows
 from innards.search.prior import KINDS, LAYOUTS, SEATS, WAY, Space, allowed_share, axis_odds, pairs
 from innards.search.ratio import ratio_odds
 from innards.search.sound import Tones
@@ -303,6 +303,23 @@ def test_three_pairs_survive_a_muted_tone_and_five_false_ones():
     for mute in range(3):
         found = candidates([seen_and_heard(m, mute=(mute,), extra=(13.3, 27.1, 38.6, 71.9, 88.2), seed=mute)])
         assert drivetrain(m) in trains(found), mute
+
+
+def test_every_layout_has_the_same_chance_to_keep_its_true_machine():
+    """A layout that's four times as rare lists machines with a quarter of the share."""
+    def rows(name, shares):
+        return Rows(name, np.log(shares), np.zeros(len(shares)), np.zeros(len(shares)), lambda n: (name, n))
+    share = 0.5 * find.RARE * LAYOUTS["pair"]
+    found = find._choose([rows("pair", np.r_[1.0, np.full(3000, share)]), rows("three pairs", np.full(3000, share))], ratio_odds([turning(-3.0)]), 1)
+    listed = [c.mechanism[0] for c in found]
+    assert listed.count("three pairs") == 3000 and listed.count("pair") == find.EACH
+    assert found.left_out == pytest.approx((3001 - find.EACH) * share, rel=0.02)
+
+
+def test_when_all_are_unlikely_it_lists_as_many_as_it_can():
+    flat = Rows("two pairs", np.zeros(300_000), np.zeros(300_000), np.zeros(300_000), lambda n: n)
+    sure = Rows("pair", np.log([400_000.0]), np.zeros(1), np.zeros(1), lambda n: n)
+    assert len(find._choose([flat, sure], ratio_odds([turning(-3.0)]), 1)) == find.MOST
 
 
 @pytest.mark.parametrize("ratio, honest", [(3.0, 0.05), (1.21, 1.0)])

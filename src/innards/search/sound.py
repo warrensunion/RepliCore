@@ -38,9 +38,13 @@ class Tones:
         """Score of machines that make all these tones, each given as (cycles per crank turn, the visible shaft it's best
         heard against). With a third item, every line of the tone moves to the nearest multiple of that. A line that two
         tones share belongs to the lower one, or a high tone would earn everything a second time."""
-        total = np.zeros(len(tones[0][0]))
         if not self.curves:
-            return total
+            return np.zeros(len(tones[0][0]))
+        block = lambda i: [(tone[i : i + 4096], name, *(s[i : i + 4096] for s in step)) for tone, name, *step in tones]
+        return np.concatenate([self._together(block(i)) for i in range(0, max(1, len(tones[0][0])), 4096)])  # small enough for the cache
+
+    def _together(self, tones: list[tuple]) -> np.ndarray:
+        total = np.zeros(len(tones[0][0]))
         k = np.arange(1, LINES + 1)
         for i, (tone, reference, *step) in enumerate(tones):
             order = tone[:, None] * k
@@ -104,6 +108,7 @@ class _Curve:
         limits = [self._typical(x) for x in (self.own, self.other)]
         self.limit = np.where(on_own, limits[0], np.where(on_other, limits[1], self.gap))
         self.worth = np.where(self.level > np.maximum(self.limit, self.gap), LOUD, QUIET)
+        self.worth[0] = 0.0
         self.worth = np.append(self.worth, 0.0)  # for lines outside the spectrum
 
     @staticmethod
@@ -121,5 +126,4 @@ class _Curve:
         return float(middle + 2.6 * (middle - low))
 
     def lines(self, order: np.ndarray) -> np.ndarray:
-        cell = np.rint(order * (self.scale / self.step)).astype(np.int32)
-        return self.worth[np.where((cell > 0) & (cell < len(self.level)), cell, len(self.level))]
+        return self.worth.take(np.rint(order * (self.scale / self.step)).astype(np.int32), mode="clip")

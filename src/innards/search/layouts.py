@@ -87,8 +87,8 @@ def two_pairs(look: Look) -> Rows:
     ends, (low, high) = _geared(look.space), look.logs
     row, h = hidden.between(ends.log - high, ends.log - low)
     a, d, b, c = ends.top[row], ends.bottom[row], hidden.top[h], hidden.bottom[h]
-    chance = _in_a_row(look.space, look.way, (a, b), (c, d))
-    fit = look.odds(look.way * (a / b) * (c / d))
+    chance = _in_blocks(lambda a, b, c, d: _in_a_row(look.space, look.way, (a, b), (c, d)), a, b, c, d)
+    fit = _in_blocks(lambda a, b, c, d: look.odds(look.way * (a / b) * (c / d)), a, b, c, d)
     keep, lost = _best(look, share + _log(chance) + fit + look.tones.both[a, d])
     a, b, c, d, fit = a[keep], b[keep], c[keep], d[keep], fit[keep]
     each = table[:, None, a, b] * table[None, :, c, d] * (WAYS[:, None] * WAYS == look.way)[:, :, None]
@@ -122,17 +122,17 @@ def three_pairs(look: Look) -> Rows:
     near = np.argsort(-outer, kind="stable")[: max(1, look.starts * 10 // len(log))]
     guess = outer[near, None].astype(np.float32) + middle[on_crank[near]]
     # Lines that the middle tone shares with the last one are still counted twice here, so this cut has to be a loose one.
-    i, g = np.nonzero(guess >= guess.max() - 1.5 * look.cut)
-    if len(i) > look.starts:
-        top = np.argpartition(-guess[i, g], look.starts)[: look.starts]
-        i, g = i[top], g[top]
-    guess = guess[i, g].astype(float)
+    some = guess.ravel()[::16]
+    enough = np.partition(some, -(look.starts // 16))[-(look.starts // 16)] if look.starts < guess.size else -np.inf
+    at = np.flatnonzero(guess.ravel() >= max(guess.max() - 1.5 * look.cut, enough))
+    guess = guess.ravel()[at].astype(float)
+    i, g = at // len(log), at % len(log)
     looked_at = float((np.exp(guess) * size[g]).sum())
     everything = float((np.exp(outer) * (np.exp(middle) * size).sum(axis=1)[on_crank]).sum())
     aim = ends.log[near[i]] - log[g]
     row, h = _spans(np.searchsorted(log, aim - high - 1e-12, "left"), np.searchsorted(log, aim - low + 1e-12, "right"))
     a, f, g = ends.top[near[i[row]]], ends.bottom[near[i[row]]], g[row]
-    fit = look.odds(look.way * a / f / np.exp(log[g] + log[h]))
+    fit = _in_blocks(lambda a, f, g, h: look.odds(look.way * a / f / np.exp(log[g] + log[h])), a, f, g, h)
     rough = fit + guess[row] + np.log(size[g] * size[h])
     keep, lost = _best(look, rough)
     per_look = float(np.exp(rough).sum()) / looked_at if looked_at else 0.0
@@ -143,7 +143,7 @@ def three_pairs(look: Look) -> Rows:
     row, x = row[more], x[more]
     a, b, c, d, e, f = a[row], hidden.top[x], hidden.bottom[x], hidden.top[y], hidden.bottom[y], f[row]
     fit, sound = fit[row], sound[row]
-    chance = _in_a_row(look.space, look.way, (a, b), (c, d), (e, f))
+    chance = _in_blocks(lambda a, b, c, d, e, f: _in_a_row(look.space, look.way, (a, b), (c, d), (e, f)), a, b, c, d, e, f)
     prior = np.log(LAYOUTS["three pairs"] / allowed_share(look.space, 3)) + _log(chance)
     listed = float(np.exp(prior + fit + sound).sum())
     lost = (lost + per_look * (everything - looked_at)) * (listed / known if known else 0.0)
@@ -157,15 +157,19 @@ def three_pairs(look: Look) -> Rows:
 def _in_a_row(space: Space, way: int, *teeth: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
     """Chance of these tooth counts, added up over every kind of pair that turns the output the right way. Goes along the
     train, keeping apart what matters to the next pair: which way it turns, and whether its last gear could be an idler."""
-    sums = _sums(space, idlers=len(teeth) == 2)
+    sums, wide = _sums(space, idlers=len(teeth) == 2), space.most + 1
     (a, b), *rest = teeth
-    state = {key: s[a, b] for key, s in sums.items()}
-    for c, d in rest:
+    state = {key: s.take(a * wide + b) for key, s in sums.items()}
+    for n, (c, d) in enumerate(rest, 1):
         new = dict.fromkeys(state, 0.0)
+        apart, gears = b != c, c * wide + d
         for (touch, turn), s in sums.items():
+            chance = s.take(gears)
             for before in (1, -1):
-                arrive = state[True, before] * ((b != c) if touch else 1.0) + state[False, before]
-                new[touch, before * turn] = new[touch, before * turn] + arrive * s[c, d]
+                if n == len(rest) and before * turn != way:
+                    continue
+                arrive = state[True, before] * apart + state[False, before] if touch else state[True, before] + state[False, before]
+                new[touch, before * turn] = new[touch, before * turn] + arrive * chance
         state, b = new, d
     return state[True, way] + state[False, way]
 
@@ -373,6 +377,12 @@ def _hidden(space: Space) -> _Sorted:
 def _tables(space: Space) -> np.ndarray:
     """[kind, a, b]: chance of each pair."""
     return np.stack([pairs(space)[k] for k in NAMES])
+
+
+def _in_blocks(what: Callable[..., np.ndarray], *rows: np.ndarray) -> np.ndarray:
+    """The same as what(*rows), in pieces small enough for the cache, which is several times faster for long ones."""
+    size = 1 << 14
+    return np.concatenate([what(*(r[i : i + size] for r in rows)) for i in range(0, max(1, len(rows[0])), size)])
 
 
 def _spans(start: np.ndarray, stop: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
