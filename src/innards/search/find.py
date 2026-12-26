@@ -46,13 +46,16 @@ def candidates(evidence: list[Evidence], layouts: Iterable[str] = MESHES, space:
     rows: list[Rows] = []
     for name in (n for n in layouts if factor[n]):
         for low, best, high in (behind if "clutch" in name else odds).windows(SHARP if name == "three pairs" else NEAR):
-            if low * high > 0:
+            if best:
+                nearest = abs(best) * 1e-6  # a window that crosses zero ends there, because no gears stand still
+                low, high = (max(low, nearest), high) if best > 0 else (low, min(high, -nearest))
                 found = _list(name, space, evidence, odds, behind, shared, low, best, high)
                 found.prior, found.lost = found.prior + np.log(factor[name]), found.lost * factor[name]
                 rows.append(found)
     rows = [r for r in rows if len(r.prior) or r.lost]
     if not sum(len(r.prior) for r in rows):
-        return Found(left_out=1.0 if rows else 0.0)
+        why = f"No machine with a layout this search knows turns the output {abs(odds.best):.3g} times per turn of the crank, with teeth it considers."
+        return Found(left_out=1.0, warnings=(*odds.warnings, why))
     return _choose(rows, odds, len(evidence))
 
 
@@ -133,11 +136,14 @@ def _choose(rows: list[Rows], odds: RatioOdds, clips: int) -> Found:
             f"The clips only show that the output turns {abs(odds.best):.3g} times per turn of the crank, give or take "
             f"{odds.sigma:.2g}. Too many gear trains fit that. Film more turns of the crank, at least ten{or_else}."
         )
-    warnings = ()
+    warnings = odds.warnings
     whole = sum(w for r, w in zip(rows, lost / total) if not len(r.prior))  # layouts with not one machine listed
     if left_out > WARN or whole > 0.01:
         most = rows[int(np.bincount(np.r_[owner[~keep], np.arange(len(rows))], np.r_[share[~keep], lost]).argmax())].layout
-        warnings = (f"{left_out:.0%} of the odds are on machines that aren't listed, most of them with the layout '{most}'.",)
+        warnings += (f"{left_out:.0%} of the odds are on machines that aren't listed, most of them with the layout '{most}'.",)
+    three = np.array([r.layout == "three pairs" for r in rows])
+    if chance := float(share[three[owner]].sum() + lost[three].sum()) / total:
+        warnings += (f"Three pairs of gears could explain this too ({chance:.1%} of the odds). True trains of three pairs are often missing from the list, because thousands fit as well.",)
     listed = np.flatnonzero(keep)
     listed = listed[np.argsort(-score[listed], kind="stable")].tolist()
     items = (

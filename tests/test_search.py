@@ -341,7 +341,7 @@ def test_the_seven_sizes_of_a_hidden_shaft_are_all_listed():
     found = candidates([seen_and_heard(two_mesh(48, 16, 36, 12))])
     listed = {k for k in trains(found) if len(k) == 2 and k[0][:2] == ("external", 48) and k[1][0::2] == ("external", 12)}
     assert listed >= {(("external", 48, 4 * k), ("external", 9 * k, 12)) for k in range(2, 9)}
-    assert found.left_out < 0.05 and not found.warnings
+    assert found.left_out < 0.05 and "aren't listed" not in " ".join(found.warnings)
 
 
 @pytest.mark.parametrize("m", [one_mesh(45, 15), one_mesh(17, 41), one_mesh(24, 24), two_mesh(45, 16, 31, 23), two_mesh(24, 36, 11, 12)])
@@ -411,6 +411,37 @@ def test_play_that_hides_in_a_trackers_loose_claims_leaves_the_true_gears_listed
     late = turning(m.speeds()["output"], play=play * DEG)
     e = replace(e, tracks=tuple(replace(t, drift=0.5 * DEG, end_to_end=None) for t in late.tracks))
     assert drivetrain(m) in trains(candidates([e]))
+
+
+@pytest.mark.parametrize("last", ["external", "chain"])
+def test_an_output_that_hardly_turns_still_gets_a_list(last):
+    """Play makes ratios on both sides of zero possible here, and the list used to come out empty."""
+    m = Mechanism((Shaft("crank", True), Shaft("output", True), Shaft("s1", False)), (Mesh("crank", "s1", 1, 50, "worm"), Mesh("s1", "output", 30, 60, last)))
+    found = candidates([replace(turning(m.speeds()["output"], 6), spectra=(heard(m, turns=6),))])
+    assert drivetrain(m) in trains(found) and found.left_out < 0.5
+
+
+def test_an_empty_list_says_why():
+    found = candidates([turning(1000.0)], ("pair",))
+    assert not found and found.left_out == 1 and "1e+03 times" in found.warnings[0]
+
+
+def test_clips_that_agree_only_because_of_play_come_with_a_warning():
+    m = one_mesh(15, 45)
+    e = replace(seen_and_heard(m), clip="first")
+    crank, output = e.tracks
+    faster = replace(e, clip="second", tracks=(crank, replace(output, angle=1.01 * output.angle)))
+    said = " ".join(candidates([e, faster]).warnings)
+    assert "first" in said and "second" in said and "0.3367" in said
+    assert not any("second" in w for w in candidates([e, replace(e, clip="second")]).warnings)
+
+
+def test_it_says_that_the_true_train_of_three_pairs_is_often_not_listed():
+    m = Mechanism(
+        (Shaft("crank", True), Shaft("output", True), Shaft("s1", False), Shaft("s2", False)),
+        (Mesh("crank", "s1", 41, 55), Mesh("s1", "s2", 14, 42, "internal"), Mesh("s2", "output", 76, 55)),
+    )
+    assert "three pairs are often missing" in " ".join(candidates([seen_and_heard(m, mute=(1, 2))]).warnings)
 
 
 def test_without_sound_it_says_that_much_is_left_out():

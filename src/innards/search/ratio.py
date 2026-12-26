@@ -41,6 +41,10 @@ class Reading:
         narrow, wide = (_normal(r, self.ratio, s) for s in (self.sigma, self.wide))
         return np.log(self.chance) + np.logaddexp(np.log(1 - LOOSE) + narrow, np.log(LOOSE) + wide)
 
+    def misled(self, r: float) -> bool:
+        """Whether this ratio is likelier if the fit took the wrong line."""
+        return bool(np.log(LOOSE) + _normal(r, self.ratio, self.wide) > np.log(1 - LOOSE) + _normal(r, self.ratio, self.sigma))
+
 
 @dataclass(frozen=True)
 class Fit:
@@ -69,6 +73,7 @@ class RatioOdds:
     best: float
     sigma: float
     total: float  # log of what the clips' product adds up to, so that this is a density
+    warnings: tuple[str, ...] = ()
 
     def __call__(self, ratio: np.ndarray | float) -> np.ndarray | float:
         out = sum(f.log(np.asarray(ratio, float)) for f in self.fits) - self.total
@@ -107,7 +112,18 @@ def ratio_odds(evidence: list[Evidence], clutch: bool = False) -> RatioOdds:
     best = float(r[logs.argmax()])
     core = (logs > top - 4.5) & (abs(r - best) < 8 * max(f.likeliest(best).sigma for f in fits))
     sigma = np.sqrt((near[core] * (r[core] - best) ** 2).sum() / near[core].sum())
-    return RatioOdds(fits, best, float(sigma), float(top + np.log(np.trapezoid(share, r))))
+    return RatioOdds(fits, best, float(sigma), float(top + np.log(np.trapezoid(share, r))), _strained(fits, best))
+
+
+def _strained(fits: tuple[Fit, ...], best: float) -> tuple[str, ...]:
+    """A warning when the best ratio only suits some clip if its fit took the wrong line."""
+    if not any(f.likeliest(best).misled(best) for f in fits):
+        return ()
+    each = ", ".join(f"{abs(f.likeliest(best).ratio):.4g} times in {f.clip}" for f in fits)
+    return (
+        f"The clips only agree if play between the teeth misled one of them. Per turn of the crank, the output turns {each}. "
+        "Any of these may be the right one, so film more turns, or leave a clip out.",
+    )
 
 
 def _readings(crank: AngleTrack, output: AngleTrack, clutch: bool) -> tuple[Reading, ...]:
