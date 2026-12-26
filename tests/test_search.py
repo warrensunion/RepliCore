@@ -7,7 +7,8 @@ import pytest
 
 from innards.evidence import AngleTrack, Evidence, OrderSpectrum
 from innards.media import ClipError
-from innards.search.prior import KINDS, Space, allowed_share, pairs
+from innards.search.layouts import LISTS, Look
+from innards.search.prior import KINDS, LAYOUTS, Space, allowed_share, pairs
 from innards.search.ratio import ratio_odds
 from innards.search.sound import Tones
 from innards.simple.generate import one_mesh, two_mesh
@@ -82,7 +83,7 @@ def test_a_clip_has_to_show_the_crank_turning_one_way():
 
 
 
-SMALL = Space(least=8, most=12)  # small enough to go through by hand
+SMALL, SMALLER = Space(least=8, most=12), Space(least=8, most=10)  # small enough to go through by hand
 
 
 def by_hand(space):
@@ -177,3 +178,70 @@ def test_lines_that_two_gears_share_count_once():
 def test_without_sound_every_tone_is_as_good():
     tones = Tones([turning(-3.0)], 3.0)
     assert not tones.crank.any() and not tones.both.any() and not tones.at(np.array([20.5])).any()
+
+
+def nothing_seen(space, way):
+    flat = lambda r: np.zeros(np.shape(r))
+    return Look(space, 0.0, np.inf, way, Tones([], 1.0), flat, flat, cut=np.inf, most=10**9)
+
+
+def everything(space, layout):
+    """The whole list for a small space, with nothing seen or heard: {couplings: log prior}."""
+    out = {}
+    for way in (1, -1):
+        rows = LISTS[layout](nothing_seen(space, way))
+        for i in range(len(rows.prior)):
+            m = rows.make(i)
+            key = tuple((c.kind, c.a, c.b, c.teeth_a, c.teeth_b, c.crossed) if hasattr(c, "kind") else c for c in m.couplings)
+            assert key not in out, "listed twice"
+            assert np.sign(m.speeds()["output"]) == way
+            out[key] = float(rows.prior[i])
+    return out
+
+
+LISTED = [k for k in LAYOUTS if k != "linkage"]
+
+
+@pytest.mark.parametrize("layout", LISTED)
+def test_each_layouts_priors_add_up_to_its_share(layout):
+    space = replace(SMALL, sun=12, ring=40, most=10 if "belt" in layout else 12)
+    total = sum(np.exp(LISTS[layout](nothing_seen(space, way)).prior).sum() for way in (1, -1))
+    assert total == pytest.approx(LAYOUTS[layout], rel=1e-9)
+
+
+@pytest.mark.parametrize("layout", LISTED)
+def test_nothing_is_listed_twice_and_all_turn_the_right_way(layout):
+    assert len(everything(Space(least=8, most=9 if layout != "three pairs" else 8, sun=9, ring=30), layout))
+
+
+def test_the_shares_of_all_layouts_add_up_to_one():
+    assert sum(LAYOUTS.values()) == pytest.approx(1)
+    assert sum(KINDS.values()) == pytest.approx(1)
+
+
+def test_two_pair_list_matches_a_count_by_hand():
+    one, listed = by_hand(SMALLER), everything(SMALLER, "two pairs")
+    expected = {}
+    for x, p in one.items():
+        for y, q in one.items():
+            if x[0] == "idler" or y[0] == "idler" or (x[0] == y[0] == "external" and x[2] == y[1]):
+                continue
+            expected[(x[0], "crank", "s1", *x[1:], False), (y[0], "s1", "output", *y[1:], False)] = p * q * LAYOUTS["two pairs"] / allowed_share(SMALLER, 2)
+    got = {k: np.exp(v) for k, v in listed.items() if len(k) == 2}
+    assert got.keys() == expected.keys()
+    assert all(got[k] == pytest.approx(expected[k], rel=1e-9) for k in expected)
+
+
+def test_an_idler_is_listed_once_with_the_odds_of_every_size():
+    listed = everything(SMALL, "pair")
+    idlers = {k: np.exp(v) for k, v in listed.items() if len(k) == 2}
+    assert len(idlers) == 25 and sum(idlers.values()) == pytest.approx(LAYOUTS["pair"] * pairs(SMALL)["idler"].sum())
+    assert all(first[4] == second[3] for first, second in idlers)  # one gear, two meshes
+
+
+@pytest.mark.parametrize("gain", [3, 10])
+def test_an_output_that_runs_on_keeps_the_true_ratio_behind_a_clutch(gain):
+    for seed in range(5):
+        clip = turning(2.5, 12, runs_on=gain * DEG, seed=seed)
+        odds = ratio_odds([clip], clutch=True)
+        assert odds(2.5) > odds(odds.best) - 4.5

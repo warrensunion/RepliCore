@@ -21,6 +21,7 @@ UNSEEN = 0.35  # share of the tracks' own wobble that play too small to see may 
 LOOSE = 0.05  # chance that the fit took the wrong line
 MOST_PLAY = np.radians(10)  # at the output. 95% of job 01's machines have less, and the most was 26 degrees (synthetic)
 APART = 12.0  # nats by which two clips may disagree before they're refused
+PIECE = np.pi / 2  # a quarter turn of the crank
 STEADY = "crank_steady", "crank_slow"
 
 
@@ -85,8 +86,12 @@ def measure(clip: str, crank: AngleTrack, output: AngleTrack, clutch: bool = Fal
     turn = np.ptp(x)
     wobble = np.hypot(np.hypot(output.drift, np.median(output.sigma)), plain * np.hypot(crank.drift, np.median(crank.sigma)))
     whole = wobble if output.end_to_end is None or crank.end_to_end is None else np.hypot(output.end_to_end, plain * crank.end_to_end)
-    slope, spread = (_slowest if clutch else _outermost)(x, y, plain, float(wobble))
-    sigma = np.hypot(whole * spread, UNSEEN * wobble) / turn
+    if clutch:
+        noise = np.hypot(np.median(output.sigma), plain * np.median(crank.sigma))
+        slope, sigma = _slowest(x, y, plain, float(noise), float(np.hypot(output.drift, plain * crank.drift)))
+    else:
+        slope, spread = _outermost(x, y, plain, float(wobble))
+        sigma = np.hypot(whole * spread, UNSEEN * wobble) / turn
     return Fit(clip, slope, float(sigma), float(max(3 * sigma, 1.1 * MOST_PLAY / turn)))
 
 
@@ -124,8 +129,31 @@ def _facets(x: np.ndarray, y: np.ndarray, most: int = 3) -> list[tuple[float, fl
     return list(zip(slope.tolist(), (hy[longest] - slope * hx[longest]).tolist()))
 
 
-def _slowest(x: np.ndarray, y: np.ndarray, plain: float, wobble: float) -> tuple[float, float]:
-    raise NotImplementedError
+def _slowest(x: np.ndarray, y: np.ndarray, plain: float, noise: float, wobble: float) -> tuple[float, float]:
+    """The ratio behind a one-way clutch, and its standard error. The output gets ahead whenever the hand slows down, so
+    over quarter turns the speed ratio is either the true one or more, and the true one is where most of them pile up."""
+    way = np.sign(x[-1] - x[0])
+    x, y, sign = way * x, way * y * np.sign(plain), np.sign(plain)
+    starts = np.arange(x[0] + 0.1, x[-1] - PIECE, PIECE / 4)
+    first, last = np.searchsorted(x, starts), np.searchsorted(x, starts + PIECE)
+    steep, error = [], []
+    for i, j in zip(first, last):
+        if j - i < 4:
+            continue
+        u = x[i:j] - x[i:j].mean()
+        steep.append(float(u @ y[i:j] / (u @ u)))
+        error.append(noise / np.sqrt(u @ u))
+    steep, error = np.array(steep), np.hypot(error, 0.7 * wobble)
+    if len(steep) < 8:
+        return plain, abs(plain)
+    r = np.linspace(max(np.quantile(steep, 0.02), 0), np.quantile(steep, 0.9), 2000)[:, None]
+    above = np.where(steep > r, 1 / (0.2 * abs(plain)), 0.02 / abs(plain))  # it can't be slower than the gears for long
+    fits = np.log(0.4 * np.exp(-0.5 * ((steep - r) / error) ** 2) / (error * np.sqrt(2 * np.pi)) + 0.6 * above).sum(axis=1) / 4  # they overlap
+    chance = np.exp(fits - fits.max())
+    middle = float((chance * r[:, 0]).sum() / chance.sum())
+    spread = float(np.sqrt((chance * (r[:, 0] - middle) ** 2).sum() / chance.sum()))
+    turns = np.ptp(x) / (2 * np.pi)
+    return sign * middle, float(np.hypot(spread, 0.3 * wobble / np.sqrt(turns)))
 
 
 def _agree(fits: tuple[Fit, ...]) -> None:

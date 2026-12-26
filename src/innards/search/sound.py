@@ -26,27 +26,34 @@ class Tones:
         self.ratio = ratio
         self.curves = [_Curve(s, ratio) for e in evidence for s in e.spectra]
         k, teeth = np.arange(1, LINES + 1), np.arange(MOST + 1)
-        self.by_crank = self._lines(teeth.astype(float), "crank")
-        self.by_output = self._lines(teeth * ratio, "output")
+        self.by_crank = self._lines(teeth[:, None] * k, "crank")
+        self.by_output = self._lines(teeth[:, None] * k * ratio, "output")
         self.crank, self.output = _tone(self.by_crank), _tone(self.by_output)
         self.width = max((c.width for c in self.curves), default=0.05)
         shared = _on(teeth[None, :, None] * ratio * k, teeth[:, None, None].astype(float), self.width)
         self.both = self.crank[:, None] + _tone(np.where(shared, 0.0, self.by_output[None]))
         self.crank[0] = self.output[0] = self.both[0] = self.both[:, 0] = 0.0
 
-    def at(self, tone: np.ndarray, *others: np.ndarray) -> np.ndarray:
-        """Score of a tone, leaving out the lines that it shares with the `others`."""
-        lines = self._lines(tone, "crank")
+    def at(self, tone: np.ndarray, *others: np.ndarray, step: np.ndarray | None = None) -> np.ndarray:
+        """Score of a tone, leaving out the lines that it shares with the `others`. With a `step`, each of its lines moves
+        to the nearest multiple of that."""
+        if not self.curves:
+            return np.zeros(len(tone))
+        order = tone[:, None] * np.arange(1, LINES + 1)
+        if step is not None:
+            by = np.where(step > 0, step, 1.0)[:, None]
+            order = np.where(step[:, None] > 0, np.round(order / by) * by, order)
+        lines = self._lines(order, "crank")
         for other in others:
-            lines = np.where(_on(tone[:, None] * np.arange(1, LINES + 1), np.asarray(other, float)[:, None], self.width), 0.0, lines)
+            lines = np.where(_on(order, np.asarray(other, float)[:, None], self.width), 0.0, lines)
         return _tone(lines)
 
-    def _lines(self, tone: np.ndarray, reference: str) -> np.ndarray:
-        """What each line adds, summed over the clips. Tones are in cycles per crank turn. Each clip is heard against the
+    def _lines(self, order: np.ndarray, reference: str) -> np.ndarray:
+        """What each line adds, summed over the clips. Orders are in cycles per crank turn. Each clip is heard against the
         shaft that the gear sits on, when that one could be followed."""
-        total = np.zeros((len(tone), LINES))
+        total = np.zeros(order.shape)
         for c in self._best_for(reference):
-            total += c.lines(tone)
+            total += c.lines(order)
         return total
 
     def _best_for(self, reference: str) -> list[_Curve]:
@@ -99,8 +106,8 @@ class _Curve:
         low, middle = np.quantile(levels, [0.2, 0.45])
         return float(middle + 2.6 * (middle - low))
 
-    def lines(self, tone: np.ndarray) -> np.ndarray:
-        order = tone[:, None] * self.scale * np.arange(1, LINES + 1)
+    def lines(self, order: np.ndarray) -> np.ndarray:
+        order = order * self.scale
         cell = np.minimum(np.round(order / self.step).astype(int), len(self.level) - 1)
         worth = np.where(self.level[cell] > self.limit[cell], LOUD, QUIET)
         return np.where((order <= self.top) & (order > 0), worth, 0.0)
