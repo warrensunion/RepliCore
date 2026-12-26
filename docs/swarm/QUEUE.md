@@ -29,7 +29,6 @@ From 4:25pm on December 24 to 3:35am on December 26.
 
 ## Waiting on Warren
 
-- **May the lead archive job 05's session?** The project folder can't be renamed to RepliCore while that session is open inside it. Job 05 is finished, so nothing gets interrupted. Its commits stay, and its data is copied to `data/job-05-kept`.
 - **Do these sound like gears?** Nobody has listened to the made-up sounds yet. There are 14 short files in `data/acoustics/wav/`. Start with `ordinary-machine-quiet-room.wav`, and say what sounds wrong.
 - **Which phone do you have?** Its camera app may filter out the tones this depends on.
 - **Film one machine when you can.** [FILMING.md](../FILMING.md) says how, and takes about 20 minutes. Start with something that has hidden gears. A bike can be filmed too, but RepliCore doesn't know chains until job 05 is done, and would make up hidden gears for it. Not an egg beater: no single camera angle shows both ends.
@@ -37,15 +36,7 @@ From 4:25pm on December 24 to 3:35am on December 26.
 
 ## For the lead
 
-- **Finish the new name, first of all.** Warren wants it everywhere, folders included. In this order:
-  1. Job 04's final test is over, so nothing of the lead's runs in the folder any more.
-  2. Archive job 05's session, once Warren says yes. It's finished, and its data was copied to `data/job-05-kept` at 3:31am. Archiving also deletes its worktree, but not its branch.
-  3. The lead moves its session to `C:\Users\warre\Projects`, and checks that no program runs from the project folder.
-  4. Rename the folder to `C:\Users\warre\Projects\RepliCore`. Then run `git worktree repair` with every worktree's new path, and reinstall into `.venv` (`pip install --no-deps -e .`, and `pip` and `pytest` again, because their launchers hold the old path).
-  5. Change the path in RULES.md. Copy the lead's memory folder in `.claude/projects` to the new path's folder.
-  6. Convert the branches: merge `1dca705` into the branch, run `data\work\rename.py <its worktree>`, commit, then merge `main`. Job 04 is merged. 05 merges cleanly, and 06 has one conflict in its results page.
-  7. Remove worktrees whose work is on `main`, after looking inside. Rename the package folders in the saved snapshots that are left.
-  8. The lead moves into the new folder.
+- **The new name is everywhere that matters** since December 26: GitHub, the code, the folder `C:\Users\warre\Projects\RepliCore`, `.venv` and the chats. Left over: finished worktrees and saved copies of old code still hold a package folder called `innards`. The branches of job 06 are from before the rename: merge `1dca705` into the branch, run `data\work\rename.py <its worktree>`, commit, then merge `main`. One conflict is expected, in job 06's results page.
 - **After job 05 merges:** make `simple/weigh.py` use its odds of a ratio, or job 03's honest errors would rule out the true gears.
 - **After job 03 merges:** let `measure.py` accept an output that slides.
 - **After job 03 merges:** switch `stages.py` to job 01's generator, not before. The simple tracker loses parts when a hand passes in front of them.
