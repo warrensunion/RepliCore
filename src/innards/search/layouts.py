@@ -113,8 +113,11 @@ def three_pairs(look: Look) -> Rows:
     millions that fit the ratio, so it goes by the sound first, and looks up the second hidden shaft only for the best."""
     hidden, ends, gears, (low, high) = _hidden(look.space), _geared(look.space), _drivers(look.space), look.logs
     log, size, start = hidden.families
-    tone = (gears[:, None] / np.exp(log)).ravel()
-    middle = look.tones.at(tone, np.repeat(gears, len(log))).reshape(len(gears), -1).astype(np.float32)  # by crank gear, first hidden shaft
+    tone = gears[:, None] / np.exp(log)
+    middle = look.tones.together((tone.ravel(), "crank")).reshape(tone.shape)  # what the second tone adds, by crank gear and first hidden shaft
+    m, n = np.nonzero(look.tones.meet(gears[:, None], np.exp(-log)))
+    middle[m, n] = look.tones.together((gears[m].astype(float), "crank"), (tone[m, n], "crank")) - look.tones.crank[gears[m]]
+    middle = middle.astype(np.float32)
     on_crank, outer = np.searchsorted(gears, ends.top), look.tones.both[ends.top, ends.bottom]
     near = np.argsort(-outer, kind="stable")[: max(1, look.starts * 10 // len(log))]
     guess = outer[near, None].astype(np.float32) + middle[on_crank[near]]
@@ -134,7 +137,7 @@ def three_pairs(look: Look) -> Rows:
     keep, lost = _best(look, rough)
     per_look = float(np.exp(rough).sum()) / looked_at if looked_at else 0.0
     a, f, g, h, fit, known = a[keep], f[keep], g[keep], h[keep], fit[keep], float(np.exp(rough[keep]).sum())
-    sound = look.tones.both[a, f] + look.tones.at(a / np.exp(log[g]), a, f * look.tones.ratio)
+    sound = look.tones.together((a.astype(float), "crank"), (a / np.exp(log[g]), "crank"), (f * look.tones.ratio, "output"))
     row, x = _spans(start[g], start[g] + size[g])
     more, y = _spans(start[h[row]], start[h[row]] + size[h[row]])
     row, x = row[more], x[more]
@@ -247,8 +250,8 @@ def with_planetary(look: Look, first: bool) -> Rows:
     fit = look.odds(turn * a / b * p.ratio[i])
     gear = look.tones.crank[a] if first else look.tones.output[b]
     keep, lost = _best(look, prior + fit + gear)  # the set's own tone takes longer to look up
-    kind, i, a, b, prior, fit, gear = (v[keep] for v in (kind, i, a, b, prior, fit, gear))
-    sound = gear + _planet_sound(look, p, i, a / b if first else 1.0, a if first else b * look.tones.ratio)
+    kind, i, a, b, prior, fit = (v[keep] for v in (kind, i, a, b, prior, fit))
+    sound = _planet_sound(look, p, i, a / b if first else 1.0, (a.astype(float), "crank") if first else (b * look.tones.ratio, "output"))
 
     def make(n: int) -> Mechanism:
         parts = (NAMES[kind[n]], a[n], b[n]), _member(p, i[n])
@@ -261,7 +264,7 @@ def _planet_sound(look: Look, p: _Planets, i: np.ndarray, speed: np.ndarray | fl
     """Equally spaced planets cancel every line that isn't a multiple of how often one passes the phone, and leave the
     nearest ones. Real sets aren't quite equal, so it's the better of the two."""
     tone, step = p.tone[i] * speed, p.pass_by[i] * speed
-    return np.maximum(look.tones.at(tone, *others), look.tones.at(tone, *others, step=step))
+    return np.maximum(look.tones.together((tone, "crank"), *others), look.tones.together((tone, "crank", step), *others))
 
 
 def _member(p: _Planets, i: int) -> tuple:
@@ -414,6 +417,7 @@ def _shafts(couplings: int) -> tuple[tuple[Shaft, ...], list[str]]:
     return tuple(Shaft(n, n in ("crank", "output")) for n in ("crank", "output", *names[1:-1])), names
 
 
+@lru_cache(1 << 15)
 def _couple(part, a: str, b: str):
     if isinstance(part, Clutch):
         return Clutch(a, b, part.direction)

@@ -21,6 +21,7 @@ UNSEEN = 0.35  # share of the tracks' own wobble that play too small to see may 
 LOOSE = 0.05  # chance that the fit took the wrong line
 MOST_PLAY = np.radians(10)  # at the output. 95% of job 01's machines have less, and the most was 26 degrees (synthetic)
 APART = 12.0  # nats by which two clips may disagree before they're refused
+CLUTCH = 1.7  # on 43 simulated clutches the errors were this many times what the spread of the pieces says
 PIECE = np.pi / 2  # a quarter turn of the crank
 STEADY = "crank_steady", "crank_slow"
 
@@ -198,7 +199,7 @@ def _slowest(x: np.ndarray, y: np.ndarray, plain: float, noise: float, wobble: f
     middle = float((chance * r[:, 0]).sum() / chance.sum())
     spread = float(np.sqrt((chance * (r[:, 0] - middle) ** 2).sum() / chance.sum()))
     turns = np.ptp(x) / (2 * np.pi)
-    return sign * middle, float(np.hypot(spread, 0.3 * wobble / np.sqrt(turns)))
+    return sign * middle, CLUTCH * float(np.hypot(spread, 0.3 * wobble / np.sqrt(turns)))
 
 
 def _agree(fits: tuple[Fit, ...]) -> None:

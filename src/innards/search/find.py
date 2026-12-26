@@ -19,6 +19,7 @@ NEAR = 14.0  # ratios this many nats below the best are still looked at
 SHARP = 5.0  # and this many for three pairs, because there are too many to look further
 LEFT = 1e-3  # stop listing when what's left is worth less than this
 MOST = 20_000
+WARN = 0.05  # even a clean clip leaves 1 to 3% on trains of three pairs that aren't listed, which is no news to anyone
 EACH = 300  # the best of every layout are listed however unlikely it is, because the sound is judged better later on
 
 
@@ -125,7 +126,8 @@ def _choose(rows: list[Rows], odds: RatioOdds, clips: int) -> Found:
             f"{odds.sigma:.2g}. Too many gear trains fit that. Film more turns of the crank, at least ten{or_else}."
         )
     warnings = ()
-    if left_out > 0.01:
+    whole = sum(w for r, w in zip(rows, lost / total) if not len(r.prior))  # layouts with not one machine listed
+    if left_out > WARN or whole > 0.01:
         most = rows[int(np.bincount(np.r_[owner[~keep], np.arange(len(rows))], np.r_[share[~keep], lost]).argmax())].layout
         warnings = (f"{left_out:.0%} of the odds are on machines that aren't listed, most of them with the layout '{most}'.",)
     listed = [i for i in order.tolist() if keep[i]]

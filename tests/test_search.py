@@ -1,6 +1,7 @@
 """The search on made-up evidence: no video, so these run in seconds."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -162,12 +163,12 @@ def test_a_gear_that_is_there_scores_above_every_other():
     tones = Tones(seen_and_heard(one_mesh(45, 16)).spectra, 45 / 16)
     assert tones.crank.argmax() == 45 and tones.output.argmax() == 16
     assert tones.crank[45] > 7 and np.sort(tones.crank)[-2] < 0.8 * tones.crank[45]
-    assert tones.at(np.array([45.0]))[0] == pytest.approx(tones.crank[45], abs=2)
+    assert tones.together((np.array([45.0]), "crank"))[0] == pytest.approx(tones.crank[45], abs=2)
 
 
 def test_a_tone_nobody_hears_costs_three_at_most():
     tones = Tones(seen_and_heard(two_mesh(45, 16, 31, 23), mute=(0,)).spectra * 2, 45 * 31 / 16 / 23)
-    assert -3 <= tones.crank.min() and tones.crank[45] < 3 and tones.output[23] > 7
+    assert tones.crank.min() >= -3 and tones.crank[45] < 3 and tones.output[23] > 7
 
 
 def test_lines_that_two_gears_share_count_once():
@@ -177,9 +178,21 @@ def test_lines_that_two_gears_share_count_once():
     assert tones.both[45, 30] < tones.crank[45] + 1  # every line of the second is the first's second, fourth, sixth...
 
 
+def test_a_gear_whose_lines_all_belong_to_a_lower_tone_earns_nothing():
+    """The output's 40 teeth make 24.67 lines per turn of the crank, and three times that is 74. So 74 teeth on the crank
+    fit perfectly, and tens of thousands of trains that start with 74 outranked the true one."""
+    r = 37 / 60
+    e = SimpleNamespace(spectra=(heard(one_mesh(37, 60), "crank", mute=(0,), extra=(40 * r,)), heard(one_mesh(37, 60), "output", 12 * r, mute=(0,), extra=(40.0,))))
+    tones = Tones(e.spectra, r)
+    assert tones.crank[74] > 4 and tones.output[40] > 7
+    assert tones.both[74, 40] < tones.output[40] + 0.5
+    middle = tones.together((np.array([74.0]), "crank"), (np.array([40 * r]), "output"), (np.array([3 * 74.0]), "crank"))
+    assert middle[0] < tones.output[40] + 0.5
+
+
 def test_without_sound_every_tone_is_as_good():
     tones = Tones([], 3.0)
-    assert not tones.crank.any() and not tones.both.any() and not tones.at(np.array([20.5])).any()
+    assert not tones.crank.any() and not tones.both.any() and not tones.together((np.array([20.5]), "crank")).any()
 
 
 def nothing_seen(space, way):
@@ -271,7 +284,7 @@ def test_the_seven_sizes_of_a_hidden_shaft_are_all_listed():
     found = candidates([seen_and_heard(two_mesh(48, 16, 36, 12))])
     listed = {k for k in trains(found) if len(k) == 2 and k[0][:2] == ("external", 48) and k[1][0::2] == ("external", 12)}
     assert listed >= {(("external", 48, 4 * k), ("external", 9 * k, 12)) for k in range(2, 9)}
-    assert found.left_out < 0.01 and not found.warnings
+    assert found.left_out < 0.05 and not found.warnings
 
 
 @pytest.mark.parametrize("m", [one_mesh(45, 15), one_mesh(17, 41), one_mesh(24, 24), two_mesh(45, 16, 31, 23), two_mesh(24, 36, 11, 12)])

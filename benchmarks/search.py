@@ -4,6 +4,7 @@
     python benchmarks/search.py sounds --seed 0 --count 60       the same, with their sound made by job 02's code and heard by
                                                                  the real listening stage
     python benchmarks/search.py score --seed 0 --count 60        is the true machine on the list, and at what cost
+    python benchmarks/search.py whole --seed 300 --count 100     the same on score.py's filmed clips, beside the simple search
 
 Motions are kept in data/search/, in a folder named after the code that made them. Tune on seeds below 1000.
 """
@@ -30,7 +31,10 @@ from innards.heavy import heavy_job
 from innards.mechanism import GROUND, Clutch, Mechanism, Mesh, Planetary
 from innards.media import ClipError
 from innards.search import LISTS, MESHES, candidates, ratio_odds
+from innards.search.prior import LAYOUTS, Space, allowed_share, pairs
+from innards.simple import search as simple
 from innards.simple.listen import order_spectrum
+from innards.simple.weigh import weigh
 from innards.version import code_of
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "search"
@@ -140,7 +144,7 @@ def teeth(m: Mechanism, kinds: bool = True, idlers: bool = False) -> tuple:
             second = row.pop(0)
             out.append(("idler", c.teeth_a, c.teeth_b if idlers else 0, second.teeth_b))
         else:
-            out.append((c.kind if kinds else np.sign(c.ratio), c.teeth_a, c.teeth_b))
+            out.append((c.kind if kinds else "gears", c.teeth_a, c.teeth_b))
     return tuple(out)
 
 
@@ -192,10 +196,69 @@ def look_for(job: tuple) -> dict:
         for key, how in (("exact", {"idlers": True}), ("listed", {}), ("counts", {"kinds": False})):
             true = teeth(m.mechanism, **how)
             row[name + key] = next((i for i, x in alike if teeth(x, **how) == true), None)
+        if row[name + "counts"] is not None:
+            size = len(teeth(m.mechanism))
+            row[name + "own"] = sum(len(teeth(c.mechanism)) == size for c in found[: row[name + "counts"]])
+        if name:
+            row |= {f"odds {k}": v for k, v in verdict(found, e, m.mechanism).items()}
     odds = ratio_odds([e], m.clutch)
     row["below"] = odds(odds.best) - odds(m.ratio)
     row["off"] = (odds.best - m.ratio) / odds.sigma
     return row
+
+
+def verdict(found: list, e: Evidence, true: Mechanism) -> dict:
+    """What `weigh` makes of a list: whether the group it trusts most sounds and turns like the true machine, how sure it
+    is, and how long it takes."""
+    look = lambda m: (round(m.speeds()["output"], 6), tuple(sorted({round(o, 6) for _, o in m.mesh_orders()})))
+    start = time.process_time()
+    odds = weigh(found, [e])
+    row = {"cpu": time.process_time() - start, "right": False, "sure": odds.none_of_these}
+    if odds.hypotheses and (sure := odds.group_probability(odds.best.group)) >= odds.none_of_these:
+        row |= {"right": look(odds.best.mechanism) == look(true), "sure": sure}
+    return row
+
+
+def plain(found: list) -> list:
+    """The same list under the prior that score.py's machines are drawn from: one or two outside pairs, as likely as each
+    other, and no idlers or ring gears."""
+    rows = [(c, len(c.mechanism.couplings)) for c in found if all(p[0] == "external" for p in teeth(c.mechanism))]
+    table = pairs()["external"]
+    outside, by_last = table.sum(), table.sum(axis=0)
+    alone = LAYOUTS["pair"] * outside
+    apart = outside**2 - by_last @ table.sum(axis=1)  # two on one shaft with the same size are an idler
+    share = {1: alone, 2: LAYOUTS["two pairs"] / allowed_share(Space(), 2) * apart}
+    return [replace(c, log_prior=c.log_prior + float(np.log(0.5 / share[n]))) for c, n in rows if n in share]
+
+
+def whole(seed: int) -> dict:
+    """One of score.py's clips, filmed, tracked and heard by the simple stages, through both searches."""
+    from score import film, measured
+
+    folder = film(seed)
+    e = measured(folder)
+    true = Mechanism.from_json(json.loads((folder / "truth.json").read_text(encoding="utf-8"))["mechanism"])
+    row = {"seed": seed, "meshes": len(true.couplings), "teeth": teeth(true)}
+    ours = candidates([e])
+    for name, found in (("simple", simple.candidates([e])), ("ours", ours), ("ours, plain prior", plain(ours))):
+        at = next((i for i, c in enumerate(found) if teeth(c.mechanism) == teeth(true)), None)
+        row[name] = {"length": len(found), "listed": at is not None, **verdict(found, e, true)}
+    return row
+
+
+def score_whole(seed: int, count: int) -> None:
+    with heavy_job(), ProcessPoolExecutor(2) as pool:
+        rows = list(pool.map(whole, range(seed, seed + count)))
+    print(f"{'':28s} clips  listed  in the top group  how sure  length  cpu s of weigh")
+    for meshes in (1, 2):
+        some = [r for r in rows if r["meshes"] == meshes]
+        for name in ("simple", "ours", "ours, plain prior"):
+            of = lambda key: np.array([r[name][key] for r in some], float)
+            print(f"{meshes} mesh  {name:20s} {len(some):5d}  {of('listed').mean():6.0%}  {of('right').sum():6.0f} {of('right').mean():8.0%}  {of('sure').mean():8.0%}  {np.median(of('length')):6.0f}  {np.median(of('cpu')):.2f}")
+    for r in rows:
+        if r["simple"]["right"] != r["ours"]["right"] or not r["ours"]["listed"]:
+            print(r["seed"], r["teeth"], {k: (v["listed"], v["right"], round(v["sure"], 2)) for k, v in r.items() if isinstance(v, dict)})
+    print("all of it synthetic")
 
 
 def ends(m: Mechanism) -> tuple:
@@ -220,6 +283,16 @@ def score(seed: int, count: int, lose: bool) -> None:
             hit = lambda key: f"{sum(r.get(key) is not None for r in some):3d} {np.mean([r.get(key) is not None for r in some]):4.0%}"
             of = lambda key, *q: "  ".join(f"{v:7.4g}" for v in np.quantile([r.get(key, 0) for r in some], q))
             print(f"{kind:16s} {len(some):4d}  {hit('listed')}  {hit('counts')}  {hit('exact')}  {of('length', 0.5, 0.95)}  {of('cpu', 0.5, 0.95, 1)}  {np.mean([r.get('left', 1) for r in some]):.3f}")
+    served = [r for r in rows if "odds cpu" in r]
+    print("\nThe layouts in service, and the odds that weigh gives them")
+    print(f"{'kind':16s} cases  listed  counts only   in the top group  how sure   length median, p95   cpu s median, p95: search  odds  both")
+    for kind in order:
+        some = [r for r in served if r["kind"] == kind]
+        if some:
+            of = lambda key: np.array([r.get(key) or 0.0 for r in some], float)
+            hit = lambda key: f"{np.mean([r.get(key) is not None for r in some]):6.0%}"
+            both = lambda v: "  ".join(f"{q:5.4g}" for q in np.quantile(v, [0.5, 0.95]))
+            print(f"{kind:16s} {len(some):4d}  {hit('meshes listed')}  {hit('meshes counts')}  {of('odds right').mean():6.0%}  {of('odds sure').mean():6.0%}  {both(of('meshes length'))}  {both(of('meshes cpu'))}  {both(of('odds cpu'))}  {both(of('meshes cpu') + of('odds cpu'))}")
     missed = [r for r in rows if r.get("listed") is None]
     for r in missed:
         print("missed", r["seed"], r["level"], r["kind"], r["teeth"], "" if r["lost"] is None else f"tone {r['lost']} lost", f"ratio {r['below']:.1f} nats below", r.get("error", "")[:60])
@@ -243,13 +316,15 @@ def made(what, seed: int, count: int) -> list:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=["motions", "sounds", "score"])
+    parser.add_argument("what", choices=["motions", "sounds", "score", "whole"])
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--count", type=int, default=60)
     parser.add_argument("--lose", action="store_true", help="score: with one mesh tone missing, each in turn")
     args = parser.parse_args()
     if args.what == "score":
         return score(args.seed, args.count, args.lose)
+    if args.what == "whole":
+        return score_whole(args.seed, args.count)
     what = {"motions": motion, "sounds": hear}[args.what]
     print(len(made(what, args.seed, args.count)), f"{args.what} (synthetic)")
 

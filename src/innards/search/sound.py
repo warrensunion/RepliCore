@@ -1,7 +1,8 @@
 """How well the sound fits gears with given tooth counts. Only good enough to choose what goes on the list.
 
 A gear pair makes a tone and its overtones. Each of those lines either stands out from comparable places or it doesn't,
-and that is all that's used, because loudness itself depends on the case and the phone. The final odds come from `weigh`.
+and that is all that's used, because loudness itself depends on the case and the phone. Most tones are heard, with nearly
+all their lines, and some drown altogether, so a tone's score allows for both. The final odds come from `weigh`.
 """
 
 from __future__ import annotations
@@ -11,43 +12,54 @@ import numpy as np
 from ..evidence import OrderSpectrum
 
 LINES = 12  # overtones looked at. Higher ones drown
-HEARD, CHANCE = 0.6, 0.05  # how often a line stands out when a gear makes it, and when none does
+HEARD, CHANCE = 0.8, 0.05  # how often a line stands out when its tone is heard, and when no gear makes it
 LOUD, QUIET = 0.5 * np.log(HEARD / CHANCE), 0.5 * np.log((1 - HEARD) / (1 - CHANCE))  # halved, as lines rise and fall together
-LOST = -3.0  # a tone that can't be heard costs no more than this
-FOUND = 8.0  # and one that's heard earns no more. Something else may make a tone, and it could sit in some 3,000 places
+DROWNED = 0.12  # share of tones that nobody hears
+FOUND = 8.0  # a tone that's heard earns no more than this. Something else may make one, and it could sit in some 3,000 places
 MOST = 80
 
 
 class Tones:
     """Scores in nats. `crank[a]` is for a teeth on the crank, `output[d]` for d on the output, `both[a, d]` for the two
-    together, and `at` for a tone at any number of cycles per turn of the crank."""
+    in one machine, and `together` for tones at any numbers of cycles per turn of the crank."""
 
     def __init__(self, spectra: list[OrderSpectrum], ratio: float):
         """ratio: turns of the output per turn of the crank, without its sign."""
         self.ratio = ratio
         self.curves = [_Curve(s, ratio) for s in spectra]
-        k, teeth = np.arange(1, LINES + 1), np.arange(MOST + 1)
-        self.by_crank = self._lines(teeth[:, None] * k, "crank")
-        self.by_output = self._lines(teeth[:, None] * k * ratio, "output")
-        self.crank, self.output = _tone(self.by_crank), _tone(self.by_output)
         self.width = max((c.width for c in self.curves), default=0.05)
-        shared = _on(teeth[None, :, None] * ratio * k, teeth[:, None, None].astype(float), self.width)
-        self.both = self.crank[:, None] + _tone(np.where(shared, 0.0, self.by_output[None]))
-        self.crank[0] = self.output[0] = self.both[0] = self.both[:, 0] = 0.0
+        teeth = np.arange(MOST + 1.0)
+        self.crank = self.together((teeth, "crank"))
+        self.output = self.together((teeth * ratio, "output"))
+        a, d = (v.ravel() for v in np.meshgrid(teeth, teeth, indexing="ij"))
+        self.both = self.together((a, "crank"), (d * ratio, "output")).reshape(MOST + 1, -1)
 
-    def at(self, tone: np.ndarray, *others: np.ndarray, step: np.ndarray | None = None) -> np.ndarray:
-        """Score of a tone, leaving out the lines that it shares with the `others`. With a `step`, each of its lines moves
-        to the nearest multiple of that."""
+    def together(self, *tones: tuple[np.ndarray, str] | tuple[np.ndarray, str, np.ndarray]) -> np.ndarray:
+        """Score of machines that make all these tones, each given as (cycles per crank turn, the visible shaft it's best
+        heard against). With a third item, every line of the tone moves to the nearest multiple of that. A line that two
+        tones share belongs to the lower one, or a high tone would earn everything a second time."""
+        total = np.zeros(len(tones[0][0]))
         if not self.curves:
-            return np.zeros(len(tone))
-        order = tone[:, None] * np.arange(1, LINES + 1)
-        if step is not None:
-            by = np.where(step > 0, step, 1.0)[:, None]
-            order = np.where(step[:, None] > 0, np.round(order / by) * by, order)
-        lines = self._lines(order, "crank")
-        for other in others:
-            lines = np.where(_on(order, np.asarray(other, float)[:, None], self.width), 0.0, lines)
-        return _tone(lines)
+            return total
+        k = np.arange(1, LINES + 1)
+        for i, (tone, reference, *step) in enumerate(tones):
+            order = tone[:, None] * k
+            if step:
+                by = np.where(step[0] > 0, step[0], 1.0)[:, None]
+                order = np.where(step[0][:, None] > 0, np.round(order / by) * by, order)
+            lines = self._lines(order, reference)
+            for j, (other, *_) in enumerate(tones):
+                if i != j:
+                    owned = (other < tone - self.width) | (np.abs(other - tone) <= self.width) & (j < i)
+                    if owned.any():
+                        lines[owned] = np.where(_on(order[owned], other[owned, None], self.width), 0.0, lines[owned])
+            total += _tone(lines)
+        return total
+
+    def meet(self, tone: np.ndarray, times: np.ndarray) -> np.ndarray:
+        """Whether a tone could have a line in common with the tone at `times` its place."""
+        k = np.arange(1, LINES + 1)[:, None] * times
+        return tone * np.where(k > 0.5, abs(k - np.round(k)), np.inf).min(axis=0) <= self.width
 
     def _lines(self, order: np.ndarray, reference: str) -> np.ndarray:
         """What each line adds, summed over the clips. Orders are in cycles per crank turn. Each clip is heard against the
@@ -63,7 +75,7 @@ class Tones:
 
 
 def _tone(lines: np.ndarray) -> np.ndarray:
-    return np.clip(lines.sum(axis=-1), LOST, FOUND)
+    return np.minimum(np.logaddexp(np.log(1 - DROWNED) + lines.sum(axis=-1), np.log(DROWNED)), FOUND)
 
 
 def _on(order: np.ndarray, tone: np.ndarray, width: float) -> np.ndarray:
